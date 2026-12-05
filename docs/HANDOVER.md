@@ -1,7 +1,7 @@
 # BizFlow AI · 交接文档
 
 > 更新时间：2026-12-05
-> 交接范围：**P0、P1、P2 已完成；P3 尚未开始**
+> 交接范围：**P0、P1、P2、P3 已完成；P4 尚未开始**
 > 代码仓库：`~/projects/bizflow`（WSL 内），Windows 侧访问 `\\wsl$\Ubuntu-24.04\home\Squidward\projects\bizflow`
 > 远程仓库：https://github.com/z-changyu/BizFlow
 
@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P2 已完成：附件上传、TXT/DOCX/PDF/图片解析、扫描 PDF 与图片 OCR、parse-worker、解析报告和前端拜访附件页全部可用。后端 **96 个测试通过**，前端生产构建成功。**P3 Agent 与 LLM Provider 尚未开始。**
+P3 已完成：LLM Provider、LangGraph 工作流、AgentRun / AgentEvent / ExtractionEvidence、Agent API、agent-worker 全部落地。后端 **119 个测试通过**，10 条合成样例覆盖金额、日期、客户歧义、缺失证据与重试。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P4 Review。**
 
 ---
 
@@ -72,10 +72,24 @@ HTTPS_PROXY=http://172.31.192.1:7897 HTTP_PROXY=http://172.31.192.1:7897 \
 fastapi 0.165.1   sqlalchemy 2.1.10   alembic 1.20.1   arq 0.28.0
 asyncpg 0.32.0    pydantic 2.14.4     redis 5.3.1      uvicorn 0.55.0
 argon2-cffi 25.1.0  email-validator 2.4.0
+langgraph 1.2.25  langchain-core 1.9.1  httpx 0.29.0
 
 next 15.5.29   react 19.3.1   tailwindcss 3.4.17
 @tanstack/react-query 5.108.4   lucide-react 1.87.0
 ```
+
+LLM 配置在仓库根 `.env` 的 `LLM_*` 段，默认指向火山方舟：
+
+```
+LLM_PROVIDER=openai_compatible
+LLM_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
+LLM_API_KEY=            # 必填
+LLM_MODEL=              # 必填，Ark endpoint id 或模型 id
+LLM_SUPPORTS_JSON_SCHEMA=false
+LLM_SUPPORTS_JSON_OBJECT=true
+```
+
+没有 key 时用 `LLM_PROVIDER=fake` 或 `FakeProvider` 开发；Agent 测试不访问外网。
 
 ---
 
@@ -118,16 +132,30 @@ next 15.5.29   react 19.3.1   tailwindcss 3.4.17
 | 前端 | 浏览器 | 拜访详情上传、轮询状态、展开解析报告 |
 | 全量测试 | `pytest -q` | **96 passed** |
 
-### 4.4 迁移链
+### 4.4 P3
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| Provider | `tests/test_agent_provider.py` | JSON Schema / json_object 降级、非法 JSON、HTTP 错误、缺 key |
+| LangGraph | `tests/test_agent_workflow.py` | 10 条合成样例；金额/日期/客户歧义/证据缺失/重试/失败 |
+| 零业务写入 | `test_agent_workflow.py` | 每次运行后 `opportunities` / history / provenance / tasks 行数不变 |
+| Evidence Locator | `test_full_run_persists_evidence_and_events` | page/paragraph/table_cell/char_range 映射到 page_id/block_id；不可解析不落库 |
+| Agent API | `tests/test_agent_runs_api.py` | 启动分析、列表、详情、跨团队 404 |
+| 迁移 | `0005_agent_runs` + `alembic check` | agent_runs / agent_events / extraction_evidences，无 drift |
+| 全量测试 | `pytest -q` | **119 passed** |
+| 真实模型 | 火山方舟 smoke | **阻塞**：`.env` 的 `LLM_API_KEY` / `LLM_MODEL` 为空 |
+
+### 4.5 迁移链
 
 ```
 0001  初始 14 张表
 0002  opportunity_field_provenance + teams.parent_team_id 索引
 0003  visits.deleted_at / deleted_by + 活跃拜访部分索引
 0004  attachments / attachment_pages / attachment_blocks
+0005  agent_runs / agent_events / extraction_evidences
 ```
 
-### 4.5 演示账号
+### 4.6 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -155,19 +183,21 @@ bizflow/
 │   │   ├── api/
 │   │   │   ├── deps.py              get_current_user / require_csrf / require_permission
 │   │   │   └── routes/              auth, customers, contacts, visits, opportunities,
-│   │   │                            tasks, users, dashboard, health
+│   │   │                            tasks, users, dashboard, health, agent_runs
+│   │   ├── agent/                   context、prompts、schemas、diff、graph、runner、runs
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
 │   │   ├── domain/                  amount、close_date、opportunity、enums、errors
-│   │   ├── models/                  identity、crm、opportunity、attachment、audit
+│   │   ├── llm/                     base、openai_compatible、fake、factory
+│   │   ├── models/                  identity、crm、opportunity、attachment、agent、audit
 │   │   ├── parsers/                 base、text、docx、pdf、image、ocr
-│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment
+│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent
 │   │   ├── scripts/seed.py          幂等演示数据
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage
-│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004
-│   └── tests/                       96 个测试
-├── apps/worker/                     ARQ 三队列；parse_attachment 已接入
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005
+│   └── tests/                       119 个测试
+├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent 已接入
 ├── apps/web/
 │   ├── app/
 │   │   ├── login/                   登录页
@@ -218,7 +248,7 @@ bizflow/
 
 ## 7. 尚未落实的设计债
 
-1. **P3 必须实现“未校验建议不落 business 表”**：金额组 CHECK 要求 single 模式币种非空，所以“预算 80 万但没说币种”只能停留在 `diff_snapshot` 等人工确认。
+1. **P3 已落实“未校验建议不落 business 表”**：金额组 CHECK 要求 single 模式币种非空，所以“预算 80 万但没说币种”只停留在 `diff_snapshot` 等人工确认；`tests/test_agent_workflow.py` 对四张业务表做了行数断言。
 2. **P4 幂等要捕获 PostgreSQL 23505**：并发同 key 请求会在唯一约束处阻塞后抛错，必须捕获并重查 `response_snapshot`。
 3. **HR 明细视图存在产品矛盾**：V1.3 允许 HR 看商机编号/负责人/阶段但禁止客户名称，这样的明细没有业务意义。需要二选一（纯聚合，或允许客户名但禁联系人/金额/原文）。P1 选择了纯聚合。
 4. **评测缺“覆盖率下限”**：只有准确率阈值时，全部输出 `unknown` 也能达标。需要补非 unknown 字段覆盖率 ≥ 60–70%。
@@ -227,26 +257,38 @@ bizflow/
 7. **软删拜访的附件**：P2 已确认不物理删除附件和解析文本；附件查询通过 visit 的 `deleted_at` 过滤，磁盘文件保留。后续需要补附件清理/归档策略。
 8. **前端分页**：当前列表统一 `limit=200`，数据量大后需要分页或虚拟滚动。
 9. **`packages/contracts` 仍为空**：前后端类型靠手写，接口变动时容易漂移，后续可接 OpenAPI → TypeScript 生成。
+10. **Agent 事件逐条 commit**：`graph.py` 每个节点 `_emit` 都提交；后续节点失败时已提交事件无法随 `rollback` 撤销。P4 前应改为单事务事件表或补偿事件。
+11. **SSE 每秒轮询 DB**：`/agent-runs/{id}/events` 未实现 `Last-Event-ID` 补拉，断线重连可能重复或漏事件。
+12. **analyze 入队失败静默**：`enqueue_agent_run` 返回 `False` 时接口仍返回 201，run 会停在 `queued`；需要失败状态或 503。
+13. **`load_principal` 重建权限**：使用用户当前角色与 `VISIT_READ` 权限，未使用 `scope_snapshot`；角色变更会影响历史 run 的权限判断。
+14. **`image_bbox` locator 未实现**：DB CHECK 允许，但解析器没有保存 OCR 框；DOCX 内嵌图片仍只提示不 OCR。
 
 ---
 
-## 8. P2 已完成与下一步 P3
+## 8. P3 已完成与下一步 P4
 
-### P2 已完成
+### P3 已完成
 
-目标已达成：AttachmentService、解析器分流、ParseReport、parse-worker 和前端附件页均已落地。
+目标已达成：Provider、LangGraph、AgentRun / AgentEvent / ExtractionEvidence、Agent API 和 agent-worker 均已落地。
 
-### 下一步：P3 LLM Provider 与 Agent
+- Provider：`app/llm/`；优先 JSON Schema，服务端拒绝时降级 `json_object`，再失败则去掉 `response_format`；输出统一过 Pydantic。
+- 工作流：`load_visit_context → extract_visit_fields → resolve_customer → resolve_opportunity → validate_fields（含 build_diff）→ persist_suggestion → END`；不 resume。
+- 校验：金额 single/range 缺币种或估算标记、日期缺精度、相对时间缺锚点、客户多候选、证据附件/页/段落/表格单元不存在，都只进 `diff_snapshot` 的 `validation_errors`。
+- 证据：page / paragraph / table_cell / char_range 可解析才写 `extraction_evidences`；`image_bbox` 暂不支持。
+- 写入边界：只写 `agent_runs` / `agent_events` / `extraction_evidences`，业务表零写入。
+- API：`POST /api/visits/{id}/analyze`、`GET /api/visits/{id}/agent-runs`、`GET /api/agent-runs/{id}`、`GET /api/agent-runs/{id}/events`。
+- Worker：`run_agent` 只做模型推理；Provider 配置失败直接 mark failed。
 
-1. 定义 `LLMProvider` Protocol 和 `OpenAICompatibleProvider`，配置 provider/base_url/model/api_key 与能力开关。
-2. 结构化提取优先 JSON Schema；不支持时 JSON Prompt 降级，但必须过同一 Pydantic Schema。
-3. 实现 LangGraph：`load_visit_context → extract_visit_fields → resolve_customer → resolve_opportunity → validate_fields → build_diff → persist_suggestion → END`。
-4. 金额组与日期组解析；币种/锚点缺失进入 unknown/needs_confirmation。
-5. AgentRun 保存 `created_by_user_id`、`scope_snapshot`、workflow/prompt/schema/confidence-policy 版本和快照。
-6. Evidence Locator：每个非空字段能指向 attachment page/block/locator。
-7. agent-worker 只做模型推理；只读工具；最多两次结构化输出修复；失败回退。
+### 下一步：P4 人工确认、幂等、事务与 Outbox
 
-**P3 验收**：对至少 10 条合成拜访纪要生成结构化结果和 Diff；金额、日期、客户歧义和缺失字段处理符合规则；LangGraph 在保存建议后结束。
+1. 前端 AI Diff 页：原值、建议值、证据原文、来源附件/页码/段落、校验提示。
+2. Review API `POST /api/agent-runs/{id}/review`，必须带 `Idempotency-Key` 并计算 `request_hash`。
+3. `idempotency_records`：同 key 同 hash 返回 `response_snapshot`；同 key 不同 hash 返回 409；并发重复由唯一约束串行化。
+4. 权限重检、`opportunity.version` 乐观锁、金额/日期字段组整组校验。
+5. 单事务写 `opportunities`、`opportunity_history`、`opportunity_stage_events`、`opportunity_field_provenance`、`followup_tasks`、`outbox_events`、`audit_logs`，并更新 `AgentRun.review_status`。
+6. notify-worker 消费 Outbox；通知失败不回滚业务事务。
+
+**P4 验收**：同 key 同 hash / 不同 hash / 并发重复、version 过期、权限撤销、字段组非法都返回正确状态；一次 Review 的副作用全部原子提交。
 
 ### P2 任务清单（已完成，保留作记录）
 
@@ -350,6 +392,9 @@ Windows 侧可直接访问 `http://localhost:8000` 和 `http://localhost:3000`�
 13. **RapidOCR / OpenCV 缺 libGL**：`ImportError: libGL.so.1`；装 `libgl1 libglib2.0-0`。
 14. **附件上传是 multipart**：`apiFetch` 不能给 FormData 设置 JSON Content-Type，已做 FormData 判断。
 15. **parse-worker 必须单独启动**：上传只入队；worker 不跑时状态会停在 pending。
+16. **agent-worker 也必须单独启动**：`analyze` 只入队；worker 不跑时 run 会停在 queued。
+17. **Windows 侧不能直接跑 WSL 的 venv**：`../../.venv/bin/ruff` 会报 `Exec format error`；用 `wsl.exe -d Ubuntu-24.04 -- bash -lc '...'`。
+18. **火山方舟的 `response_format` 能力因模型而异**：已实现 `json_schema → json_object → 无 response_format` 三级降级，提示词里始终内嵌完整 Schema。
 
 ---
 
@@ -362,10 +407,10 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **96 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **119 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 10 个路由构建成功
-4. 起后端、parse-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
+4. 起后端、parse-worker、agent-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
-6. 从第 8 节 P3 任务清单第 1 项开始
+6. 从第 8 节 P4 任务清单第 1 项开始
 
 有任何与前文描述不符的现象，优先怀疑环境而非代码——P0/P1/P2 的每一条都是有实测输出的。

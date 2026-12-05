@@ -35,10 +35,12 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
-    llm_supports_json_schema: bool = True
-    llm_supports_tool_calling: bool = True
+    llm_supports_json_schema: bool = False
+    llm_supports_json_object: bool = True
+    llm_supports_tool_calling: bool = False
     llm_max_retries: int = 2
     llm_timeout_seconds: int = 120
+    agent_max_context_chars: int = 30000
 
     arq_parse_queue: str = "parse"
     arq_agent_queue: str = "agent"

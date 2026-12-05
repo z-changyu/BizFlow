@@ -12,6 +12,7 @@ notification delivery (see guide 4.4).
 from arq.connections import RedisSettings
 
 from app.core.config import settings
+from worker.agent import run_agent
 from worker.jobs import agent_ping, notify_ping, parse_ping
 from worker.parse import parse_attachment
 
@@ -38,7 +39,7 @@ class ParseWorkerSettings:
 
 
 class AgentWorkerSettings:
-    functions = [agent_ping]
+    functions = [agent_ping, run_agent]
     queue_name = settings.arq_agent_queue
     max_jobs = settings.agent_max_jobs
     redis_settings = REDIS

@@ -6,12 +6,15 @@ import app.models  # noqa: F401
 from app.db.base import Base
 
 EXPECTED_TABLES = {
+    "agent_events",
+    "agent_runs",
     "attachment_blocks",
     "attachment_pages",
     "attachments",
     "audit_logs",
     "contacts",
     "customers",
+    "extraction_evidences",
     "followup_tasks",
     "opportunities",
     "opportunity_field_provenance",
