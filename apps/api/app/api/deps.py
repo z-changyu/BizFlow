@@ -1,0 +1,75 @@
+"""Shared FastAPI dependencies for authentication and CSRF."""
+
+import uuid
+from dataclasses import dataclass
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.db.session import get_session
+from app.models import Role, User, UserSession
+from app.security.csrf import origin_allowed, verify_csrf_token
+from app.security.sessions import hash_session_token
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    id: uuid.UUID
+    email: str
+    name: str
+    role_code: str
+    team_id: uuid.UUID | None
+    session_id: uuid.UUID
+    session_token: str
+
+
+def _unauthorized() -> HTTPException:
+    return HTTPException(status_code=401, detail="未登录或会话已失效")
+
+
+async def get_current_user(
+    request: Request, db: AsyncSession = Depends(get_session)
+) -> CurrentUser:
+    token = request.cookies.get(settings.session_cookie_name)
+    if not token:
+        raise _unauthorized()
+
+    stmt = (
+        select(UserSession, User, Role)
+        .join(User, User.id == UserSession.user_id)
+        .join(Role, Role.id == User.role_id)
+        .where(
+            UserSession.session_hash == hash_session_token(token),
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > func.now(),
+            User.status == "active",
+        )
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise _unauthorized()
+
+    user_session, user, role = row
+    return CurrentUser(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        role_code=role.role_code,
+        team_id=user.team_id,
+        session_id=user_session.id,
+        session_token=token,
+    )
+
+
+async def require_csrf(
+    request: Request, current: CurrentUser = Depends(get_current_user)
+) -> CurrentUser:
+    if not origin_allowed(request.headers.get("origin"), request.headers.get("referer")):
+        raise HTTPException(status_code=403, detail="请求来源不被允许")
+    if not verify_csrf_token(
+        current.session_token, request.headers.get(settings.csrf_header_name)
+    ):
+        raise HTTPException(status_code=403, detail="CSRF 校验失败")
+    return current
