@@ -24,7 +24,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             duration_ms = round((time.perf_counter() - started) * 1000, 1)
             logger.exception(
                 "request failed",
-                extra={"method": request.method, "path": request.url.path, "duration_ms": duration_ms},
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "duration_ms": duration_ms,
+                },
             )
             raise
         else:
