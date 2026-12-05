@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
+  Attachment,
   Contact,
   Customer,
   DashboardOverview,
@@ -58,6 +59,31 @@ export function useVisits(
     queryKey: ["visits", params],
     queryFn: () =>
       apiFetch<Visit[]>(`/visits?${qs({ limit: 200, ...params })}`),
+  });
+}
+
+export function useVisit(visitId: string) {
+  return useQuery({
+    queryKey: ["visits", visitId],
+    queryFn: () => apiFetch<Visit>(`/visits/${visitId}`),
+    enabled: Boolean(visitId),
+  });
+}
+
+export function useAttachments(visitId: string) {
+  return useQuery({
+    queryKey: ["attachments", visitId],
+    queryFn: () =>
+      apiFetch<Attachment[]>(`/visits/${visitId}/attachments`),
+    enabled: Boolean(visitId),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const parsing = data?.some(
+        (item) =>
+          item.parse_status === "pending" || item.parse_status === "processing",
+      );
+      return parsing ? 2000 : false;
+    },
   });
 }
 

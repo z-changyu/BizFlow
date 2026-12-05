@@ -1,5 +1,6 @@
 """Import every model so Alembic and the test suite see the full metadata."""
 
+from app.models.attachment import Attachment, AttachmentBlock, AttachmentPage
 from app.models.audit import AuditLog
 from app.models.crm import Contact, Customer, Visit
 from app.models.identity import (
@@ -19,6 +20,9 @@ from app.models.opportunity import (
 )
 
 __all__ = [
+    "Attachment",
+    "AttachmentBlock",
+    "AttachmentPage",
     "AuditLog",
     "Contact",
     "Customer",

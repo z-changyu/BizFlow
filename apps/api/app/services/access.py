@@ -6,7 +6,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.errors import EntityNotFoundError
-from app.models import Contact, Customer, FollowupTask, Opportunity, User, Visit
+from app.models import (
+    Attachment,
+    Contact,
+    Customer,
+    FollowupTask,
+    Opportunity,
+    User,
+    Visit,
+)
 from app.security.principal import Principal
 from app.security.scope import build_scope_filter
 
@@ -122,3 +130,23 @@ async def get_scoped_user(
     if user is None:
         raise EntityNotFoundError("用户不存在或不在当前数据范围内")
     return user
+
+
+async def get_scoped_attachment(
+    db: AsyncSession, attachment_id: uuid.UUID, principal: Principal
+) -> Attachment:
+    stmt = (
+        select(Attachment)
+        .join(Visit, Visit.id == Attachment.visit_id)
+        .where(Attachment.id == attachment_id, Visit.deleted_at.is_(None))
+    )
+    stmt = _apply_scope(
+        stmt,
+        owner_column=Visit.owner_user_id,
+        team_column=Visit.team_id,
+        principal=principal,
+    )
+    attachment = (await db.execute(stmt)).scalar_one_or_none()
+    if attachment is None:
+        raise EntityNotFoundError("附件不存在或不在当前数据范围内")
+    return attachment

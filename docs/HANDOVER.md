@@ -1,7 +1,7 @@
 # BizFlow AI · 交接文档
 
 > 更新时间：2026-12-05
-> 交接范围：**P0、P1 已完成；P2 尚未开始**
+> 交接范围：**P0、P1、P2 已完成；P3 尚未开始**
 > 代码仓库：`~/projects/bizflow`（WSL 内），Windows 侧访问 `\\wsl$\Ubuntu-24.04\home\Squidward\projects\bizflow`
 > 远程仓库：https://github.com/z-changyu/BizFlow
 
@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P1 已完成：登录 / Cookie 会话 / CSRF、RBAC 与数据范围、客户/联系人/拜访/商机/任务 CRUD、商机领域写入层、拜访软删除、前端工作台与五阶段 Kanban 全部可用。后端 **84 个测试通过**，前端生产构建成功。**P2 附件上传与解析尚未开始。**
+P2 已完成：附件上传、TXT/DOCX/PDF/图片解析、扫描 PDF 与图片 OCR、parse-worker、解析报告和前端拜访附件页全部可用。后端 **96 个测试通过**，前端生产构建成功。**P3 Agent 与 LLM Provider 尚未开始。**
 
 ---
 
@@ -106,15 +106,28 @@ next 15.5.29   react 19.3.1   tailwindcss 3.4.17
 | 浏览器闭环 | 真实 uvicorn + Next + 浏览器 | 建客户 → 联系人 → 拜访 → 商机 → 金额/阶段 → 任务；经理分配；HR 聚合 |
 | 全量测试 | `pytest -q` | **84 passed** |
 
-### 4.3 迁移链
+### 4.3 P2
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| 附件模型与迁移 | `0004_attachments` | attachments / attachment_pages / attachment_blocks |
+| 解析器 | `tests/test_parsers.py` | TXT、DOCX 段落/表格、文本 PDF、加密 PDF、损坏 PDF |
+| OCR | 真实图片 + 扫描 PDF | RapidOCR 识别成功；扫描 PDF 标记 pdf_ocr |
+| 上传/报告接口 | `tests/test_attachments_api.py` | 上传、列表、详情、报告、重新解析、跨团队隔离 |
+| parse-worker | 真实上传 | pending → succeeded，覆盖率 100% |
+| 前端 | 浏览器 | 拜访详情上传、轮询状态、展开解析报告 |
+| 全量测试 | `pytest -q` | **96 passed** |
+
+### 4.4 迁移链
 
 ```
 0001  初始 14 张表
 0002  opportunity_field_provenance + teams.parent_team_id 索引
 0003  visits.deleted_at / deleted_by + 活跃拜访部分索引
+0004  attachments / attachment_pages / attachment_blocks
 ```
 
-### 4.4 演示账号
+### 4.5 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -146,21 +159,22 @@ bizflow/
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
 │   │   ├── domain/                  amount、close_date、opportunity、enums、errors
-│   │   ├── models/                  identity、crm、opportunity、audit
-│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard
+│   │   ├── models/                  identity、crm、opportunity、attachment、audit
+│   │   ├── parsers/                 base、text、docx、pdf、image、ocr
+│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment
 │   │   ├── scripts/seed.py          幂等演示数据
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
-│   │   └── services/                access、audit、opportunity_write
-│   ├── alembic/versions/            0001 / 0002 / 0003
-│   └── tests/                       84 个测试
-├── apps/worker/                     ARQ 三队列（P0 占位任务）
+│   │   └── services/                access、audit、opportunity_write、attachments、storage
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004
+│   └── tests/                       96 个测试
+├── apps/worker/                     ARQ 三队列；parse_attachment 已接入
 ├── apps/web/
 │   ├── app/
 │   │   ├── login/                   登录页
 │   │   ├── (app)/                   AuthGuard + AppShell
 │   │   │   ├── workbench/           销售/经理工作台 + HR 聚合视图
 │   │   │   ├── customers/           列表 + [id] 详情
-│   │   │   ├── visits/              拜访列表 + 记录 + 软删
+│   │   │   ├── visits/              拜访列表 + [id] 附件/解析
 │   │   │   ├── opportunities/       五阶段 Kanban
 │   │   │   └── tasks/               任务列表 + 新建/编辑
 │   │   ├── globals.css
@@ -194,6 +208,9 @@ bizflow/
 | CSRF | `HMAC(session_token, CSRF_SECRET)`，写请求校验 Header + Origin | 不能只靠 SameSite |
 | 前端同源 | Next `rewrites` 把 `/api/*` 反代到 8000 | 无 Nginx 时保证 Cookie/SSE 同源 |
 | 拜访删除 | **软删除** `deleted_at` / `deleted_by` | 证据链不能因删除断开 |
+| 附件存储 | 开发期本地 `uploads/`，DB 只存 object_key | MinIO 留 P6 |
+| 解析器 | 按扩展名分流；OCR 依赖独立 parser extra | API 进程不加载 OCR |
+| 解析状态 | succeeded / partial / failed；partial 不伪装成成功 | DOCX 内嵌图片只提示不 OCR |
 | HR 视图 | P1 只返回聚合计数 | 白名单边界先立住，图表留 P5 |
 | 前端栈 | Tailwind v3 + TanStack Query + 自定义组件 | v4 与 Next 15 PostCSS 有 ESM 兼容问题 |
 
@@ -207,13 +224,31 @@ bizflow/
 4. **评测缺“覆盖率下限”**：只有准确率阈值时，全部输出 `unknown` 也能达标。需要补非 unknown 字段覆盖率 ≥ 60–70%。
 5. **`opportunity_history` 用 JSONB 快照后不可按字段 SQL 查询**：按字段统计要在应用层展开，或补冗余标量列。
 6. **客户/商机删除接口未实现**：拜访已软删；客户/商机仍只能创建和更新。补删除时要决定级联软删规则。
-7. **软删拜访的附件**：P2 接入附件后，软删拜访不能物理删除附件和解析文本，否则证据链断裂；需要在 P2 明确附件生命周期。
+7. **软删拜访的附件**：P2 已确认不物理删除附件和解析文本；附件查询通过 visit 的 `deleted_at` 过滤，磁盘文件保留。后续需要补附件清理/归档策略。
 8. **前端分页**：当前列表统一 `limit=200`，数据量大后需要分页或虚拟滚动。
 9. **`packages/contracts` 仍为空**：前后端类型靠手写，接口变动时容易漂移，后续可接 OpenAPI → TypeScript 生成。
 
 ---
 
-## 8. 下一步：P2 附件上传与解析
+## 8. P2 已完成与下一步 P3
+
+### P2 已完成
+
+目标已达成：AttachmentService、解析器分流、ParseReport、parse-worker 和前端附件页均已落地。
+
+### 下一步：P3 LLM Provider 与 Agent
+
+1. 定义 `LLMProvider` Protocol 和 `OpenAICompatibleProvider`，配置 provider/base_url/model/api_key 与能力开关。
+2. 结构化提取优先 JSON Schema；不支持时 JSON Prompt 降级，但必须过同一 Pydantic Schema。
+3. 实现 LangGraph：`load_visit_context → extract_visit_fields → resolve_customer → resolve_opportunity → validate_fields → build_diff → persist_suggestion → END`。
+4. 金额组与日期组解析；币种/锚点缺失进入 unknown/needs_confirmation。
+5. AgentRun 保存 `created_by_user_id`、`scope_snapshot`、workflow/prompt/schema/confidence-policy 版本和快照。
+6. Evidence Locator：每个非空字段能指向 attachment page/block/locator。
+7. agent-worker 只做模型推理；只读工具；最多两次结构化输出修复；失败回退。
+
+**P3 验收**：对至少 10 条合成拜访纪要生成结构化结果和 Diff；金额、日期、客户歧义和缺失字段处理符合规则；LangGraph 在保存建议后结束。
+
+### P2 任务清单（已完成，保留作记录）
 
 目标：**建立 AttachmentService、解析器分流和统一 ParseReport，不接 LLM。**
 
@@ -271,6 +306,12 @@ cd apps/worker
 ../../.venv/bin/arq worker.settings.AgentWorkerSettings
 ../../.venv/bin/arq worker.settings.NotifyWorkerSettings
 
+# OCR 依赖（首次）
+sudo apt-get install -y libgl1 libglib2.0-0
+.venv/bin/pip install -e 'apps/api[parser]'
+
+# 附件存储：本地开发写入仓库根目录 uploads/，DB 只存 object_key
+
 # 前端开发
 cd ~/projects/bizflow
 pnpm --filter web dev
@@ -306,6 +347,9 @@ Windows 侧可直接访问 `http://localhost:8000` 和 `http://localhost:3000`�
 10. **写接口必须带 CSRF**：前端 `apiFetch` 会自动加 `X-CSRF-Token`；curl 调试时需要先从 login/me 响应里拿 token。
 11. **`next start` 前必须先 `next build`**：否则报找不到生产构建；开发用 `next dev`。
 12. **GitHub 推送**：SSH 22/443 超时，改用 HTTPS + gh 设备码登录；推送时走 Windows 代理并加 `http.version=HTTP/1.1`。
+13. **RapidOCR / OpenCV 缺 libGL**：`ImportError: libGL.so.1`；装 `libgl1 libglib2.0-0`。
+14. **附件上传是 multipart**：`apiFetch` 不能给 FormData 设置 JSON Content-Type，已做 FormData 判断。
+15. **parse-worker 必须单独启动**：上传只入队；worker 不跑时状态会停在 pending。
 
 ---
 
@@ -318,10 +362,10 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **84 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **96 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 10 个路由构建成功
-4. 起后端和前端，浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
+4. 起后端、parse-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
-6. 从第 8 节 P2 任务清单第 1 项开始
+6. 从第 8 节 P3 任务清单第 1 项开始
 
-有任何与前文描述不符的现象，优先怀疑环境而非代码——P0/P1 的每一条都是有实测输出的。
+有任何与前文描述不符的现象，优先怀疑环境而非代码——P0/P1/P2 的每一条都是有实测输出的。

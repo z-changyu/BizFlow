@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarPlus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, Paperclip, Search, Trash2 } from "lucide-react";
 
 import { VisitForm } from "@/components/forms/visit-form";
 import {
@@ -160,6 +160,13 @@ export default function VisitsPage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    <Link
+                      href={`/visits/${visit.id}`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                    >
+                      <Paperclip className="h-3 w-3" />
+                      附件
+                    </Link>
                     <Link
                       href={`/customers/${visit.customer_id}`}
                       className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700"

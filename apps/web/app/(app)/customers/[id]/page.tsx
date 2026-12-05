@@ -244,6 +244,13 @@ export default function CustomerDetailPage() {
                           ? ` · ${contactMap.get(visit.primary_contact_id) ?? "联系人"}`
                           : ""}
                       </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link
+                        href={`/visits/${visit.id}`}
+                        className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        附件
+                      </Link>
                       <Badge
                         tone={
                           visit.status === "completed"
@@ -255,6 +262,7 @@ export default function CustomerDetailPage() {
                       >
                         {VISIT_STATUS_LABELS[visit.status]}
                       </Badge>
+                    </div>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-slate-500">
                       {visit.raw_notes || "暂无纪要"}

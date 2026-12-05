@@ -13,6 +13,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import settings
 from worker.jobs import agent_ping, notify_ping, parse_ping
+from worker.parse import parse_attachment
 
 REDIS = RedisSettings.from_dsn(settings.redis_url)
 
@@ -26,7 +27,7 @@ COMMON = {
 
 
 class ParseWorkerSettings:
-    functions = [parse_ping]
+    functions = [parse_ping, parse_attachment]
     queue_name = settings.arq_parse_queue
     max_jobs = settings.parse_max_jobs
     redis_settings = REDIS

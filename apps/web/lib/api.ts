@@ -24,8 +24,10 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
   const { skipCsrf, ...init } = options;
   const headers = new Headers(init.headers);
   const method = (init.method ?? "GET").toUpperCase();
+  const isFormData =
+    typeof FormData !== "undefined" && init.body instanceof FormData;
 
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (!skipCsrf && csrfToken && method !== "GET" && method !== "HEAD") {

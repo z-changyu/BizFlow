@@ -6,6 +6,9 @@ import app.models  # noqa: F401
 from app.db.base import Base
 
 EXPECTED_TABLES = {
+    "attachment_blocks",
+    "attachment_pages",
+    "attachments",
     "audit_logs",
     "contacts",
     "customers",

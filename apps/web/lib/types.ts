@@ -129,3 +129,49 @@ export interface DashboardOverview {
   open_task_count: number;
   overdue_task_count: number;
 }
+
+export type ParseStatus =
+  | "pending"
+  | "processing"
+  | "succeeded"
+  | "partial"
+  | "failed";
+
+export interface ParseReport {
+  parser_type?: string;
+  parser_version?: string;
+  total_pages?: number | null;
+  parsed_pages?: number;
+  ocr_pages?: number;
+  low_text_pages?: number[];
+  failed_pages?: number[];
+  docx_image_count?: number;
+  block_count?: number | null;
+  coverage?: number | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  warnings?: string[];
+  completed_at?: string;
+}
+
+export interface Attachment {
+  id: string;
+  visit_id: string;
+  filename: string;
+  mime_type: string;
+  file_size: number;
+  parse_status: ParseStatus;
+  parser_type: string | null;
+  parse_report: ParseReport | null;
+  created_at: string;
+}
+
+export interface AttachmentReport {
+  attachment_id: string;
+  filename: string;
+  parse_status: ParseStatus;
+  parser_type: string | null;
+  report: ParseReport | null;
+  page_count: number;
+  block_count: number;
+}
