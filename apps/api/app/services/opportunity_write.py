@@ -38,6 +38,17 @@ class WriteResult:
     changed_groups: list[str] = field(default_factory=list)
 
 
+@dataclass
+class FieldEvidence:
+    """Evidence linkage copied into provenance for an agent-approved field."""
+
+    source_attachment_id: uuid.UUID | None = None
+    evidence_id: uuid.UUID | None = None
+    source_text: str | None = None
+    input_unit: str | None = None
+    anchor_date: date | None = None
+
+
 def amount_snapshot(opportunity: Opportunity) -> dict[str, Any]:
     def decimal_str(value: Decimal | None) -> str | None:
         return str(value) if value is not None else None
@@ -84,6 +95,7 @@ class OpportunityWriteService:
         agent_run_id: uuid.UUID | None = None,
         review_idempotency_id: uuid.UUID | None = None,
         change_reason: str | None = None,
+        field_evidence: dict[str, FieldEvidence] | None = None,
     ) -> WriteResult:
         if source_type not in ("manual", "agent"):
             raise FieldGroupValidationError("source_type 必须是 manual 或 agent")
@@ -171,6 +183,7 @@ class OpportunityWriteService:
                 source_type,
                 source_visit_id,
                 agent_run_id,
+                evidence=(field_evidence or {}).get("stage"),
                 source_text=None,
                 input_unit=None,
                 anchor_date=None,
@@ -209,6 +222,7 @@ class OpportunityWriteService:
                     source_type,
                     source_visit_id,
                     agent_run_id,
+                    evidence=(field_evidence or {}).get("amount"),
                     source_text=changes.amount_group.source_text,
                     input_unit=changes.amount_group.input_unit,
                     anchor_date=None,
@@ -244,6 +258,7 @@ class OpportunityWriteService:
                     source_type,
                     source_visit_id,
                     agent_run_id,
+                    evidence=(field_evidence or {}).get("expected_close"),
                     source_text=changes.expected_close_group.source_text,
                     input_unit=None,
                     anchor_date=changes.expected_close_group.anchor_date,
@@ -337,10 +352,18 @@ class OpportunityWriteService:
         source_visit_id: uuid.UUID | None,
         agent_run_id: uuid.UUID | None,
         *,
+        evidence: FieldEvidence | None,
         source_text: str | None,
         input_unit: str | None,
         anchor_date: date | None,
     ) -> None:
+        if evidence is not None:
+            if evidence.source_text is not None:
+                source_text = evidence.source_text
+            if evidence.input_unit is not None:
+                input_unit = evidence.input_unit
+            if evidence.anchor_date is not None:
+                anchor_date = evidence.anchor_date
         self.db.add(
             OpportunityFieldProvenance(
                 opportunity_id=opportunity.id,
@@ -349,6 +372,10 @@ class OpportunityWriteService:
                 source_type=source_type,
                 source_visit_id=source_visit_id,
                 agent_run_id=agent_run_id,
+                source_attachment_id=(
+                    evidence.source_attachment_id if evidence is not None else None
+                ),
+                evidence_id=evidence.evidence_id if evidence is not None else None,
                 source_text=source_text,
                 input_unit=input_unit,
                 anchor_date=anchor_date,

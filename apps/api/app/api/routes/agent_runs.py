@@ -1,10 +1,11 @@
-"""Start AgentRuns, read suggestions and stream agent events."""
+"""Start AgentRuns, read suggestions, review and stream agent events."""
 
 import asyncio
+import hashlib
 import json
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,13 +20,17 @@ from app.api.deps import require_permission
 from app.db.session import SessionLocal, get_session
 from app.models import AgentEvent, AgentRun
 from app.schemas.agent import AgentRunOut
+from app.schemas.review import ReviewRequest, ReviewResult
 from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.services.access import get_scoped_visit
+from app.services.outbox import enqueue_notify_delivery
+from app.services.review import ReviewService
 
 router = APIRouter(tags=["agent-runs"])
 agent_read = require_permission(PermissionKey.VISIT_READ)
 agent_write = require_permission(PermissionKey.VISIT_WRITE, csrf=True)
+review_write = require_permission(PermissionKey.OPPORTUNITY_WRITE, csrf=True)
 
 
 def agent_run_out(run: AgentRun) -> AgentRunOut:
@@ -45,6 +50,19 @@ def agent_run_out(run: AgentRun) -> AgentRunOut:
         created_at=run.created_at,
         updated_at=run.updated_at,
     )
+
+
+def review_request_hash(run_id: uuid.UUID, payload: ReviewRequest) -> str:
+    canonical = json.dumps(
+        {
+            "run_id": str(run_id),
+            "payload": payload.model_dump(mode="json", exclude_none=True),
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @router.post(
@@ -86,6 +104,37 @@ async def get_agent_run(
 ) -> AgentRunOut:
     run = await get_scoped_agent_run(db, run_id, principal)
     return agent_run_out(run)
+
+
+@router.post("/agent-runs/{run_id}/review", response_model=ReviewResult)
+async def review_agent_run(
+    run_id: uuid.UUID,
+    payload: ReviewRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: Principal = Depends(review_write),
+    db: AsyncSession = Depends(get_session),
+) -> ReviewResult:
+    if idempotency_key is None or not idempotency_key.strip():
+        raise HTTPException(status_code=400, detail="缺少 Idempotency-Key")
+    key = idempotency_key.strip()
+    if len(key) > 128:
+        raise HTTPException(status_code=400, detail="Idempotency-Key 过长")
+
+    try:
+        result = await ReviewService(db).review(
+            run_id=run_id,
+            principal=principal,
+            idempotency_key=key,
+            request_hash=review_request_hash(run_id, payload),
+            payload=payload,
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    if not result.replayed:
+        await enqueue_notify_delivery()
+    return result
 
 
 @router.get("/agent-runs/{run_id}/events")

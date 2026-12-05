@@ -23,6 +23,11 @@ class EntityNotFoundError(DomainError):
     code = "not_found"
 
 
+class PermissionDeniedError(DomainError):
+    status_code = 403
+    code = "forbidden"
+
+
 class OpportunityNotFoundError(EntityNotFoundError):
     pass
 
@@ -30,3 +35,13 @@ class OpportunityNotFoundError(EntityNotFoundError):
 class VersionConflictError(DomainError):
     status_code = 409
     code = "conflict"
+
+
+class ReviewStateError(DomainError):
+    status_code = 409
+    code = "review_state_conflict"
+
+
+class IdempotencyConflictError(DomainError):
+    status_code = 409
+    code = "idempotency_conflict"

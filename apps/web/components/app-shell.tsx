@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   CalendarClock,
   LayoutDashboard,
   LayoutGrid,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: "/visits", label: "拜访", icon: CalendarClock, roles: "business" },
   { href: "/opportunities", label: "商机", icon: LayoutGrid, roles: "business" },
   { href: "/tasks", label: "任务", icon: ListChecks, roles: "business" },
+  { href: "/notifications", label: "通知", icon: Bell, roles: "business" },
 ];
 
 function isActive(pathname: string, href: string) {

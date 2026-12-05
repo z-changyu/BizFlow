@@ -1,8 +1,10 @@
 import type {
+  AgentRunStatus,
   AmountMode,
   ClosePrecision,
   Opportunity,
   OpportunityStatus,
+  ReviewStatus,
   StageCode,
   TaskPriority,
   TaskStatus,
@@ -109,6 +111,21 @@ export const CLOSE_PRECISION_LABELS: Record<ClosePrecision, string> = {
 };
 
 export const STAGE_CODES = STAGES.map((stage) => stage.code);
+
+export const AGENT_RUN_STATUS_LABELS: Record<AgentRunStatus, string> = {
+  queued: "排队中",
+  running: "分析中",
+  completed: "已完成",
+  failed: "失败",
+};
+
+export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
+  pending: "待确认",
+  approved: "已采纳",
+  approved_with_edits: "修改后采纳",
+  rejected: "已拒绝",
+  deferred: "已暂缓",
+};
 
 export function stageLabel(code: string): string {
   return STAGE_LABELS[code] ?? code;

@@ -19,6 +19,7 @@ from app.models.opportunity import (
     OpportunityHistory,
     OpportunityStageEvent,
 )
+from app.models.review import IdempotencyRecord, Notification, OutboxEvent
 
 __all__ = [
     "AgentEvent",
@@ -31,10 +32,13 @@ __all__ = [
     "Customer",
     "ExtractionEvidence",
     "FollowupTask",
+    "IdempotencyRecord",
+    "Notification",
     "Opportunity",
     "OpportunityFieldProvenance",
     "OpportunityHistory",
     "OpportunityStageEvent",
+    "OutboxEvent",
     "Permission",
     "Role",
     "RolePermission",

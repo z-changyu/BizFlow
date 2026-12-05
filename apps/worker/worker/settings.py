@@ -9,11 +9,13 @@ Run one process per queue::
 Queue separation is deliberate: OCR is CPU heavy and must never block
 notification delivery (see guide 4.4).
 """
+from arq import cron
 from arq.connections import RedisSettings
 
 from app.core.config import settings
 from worker.agent import run_agent
 from worker.jobs import agent_ping, notify_ping, parse_ping
+from worker.notify import deliver_outbox
 from worker.parse import parse_attachment
 
 REDIS = RedisSettings.from_dsn(settings.redis_url)
@@ -50,7 +52,10 @@ class AgentWorkerSettings:
 
 
 class NotifyWorkerSettings:
-    functions = [notify_ping]
+    functions = [notify_ping, deliver_outbox]
+    cron_jobs = [
+        cron(deliver_outbox, minute=set(range(60)), run_at_startup=True)
+    ]
     queue_name = settings.arq_notify_queue
     max_jobs = settings.notify_max_jobs
     redis_settings = REDIS

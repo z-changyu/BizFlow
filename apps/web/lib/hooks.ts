@@ -5,10 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
+  AgentRun,
   Attachment,
   Contact,
   Customer,
   DashboardOverview,
+  Notification,
   Opportunity,
   Task,
   UserSummary,
@@ -151,5 +153,48 @@ export function useDashboardOverview() {
   return useQuery({
     queryKey: ["dashboard", "overview"],
     queryFn: () => apiFetch<DashboardOverview>("/dashboard/overview"),
+  });
+}
+
+export function useAgentRuns(visitId: string) {
+  return useQuery({
+    queryKey: ["agent-runs", "visit", visitId],
+    queryFn: () => apiFetch<AgentRun[]>(`/visits/${visitId}/agent-runs`),
+    enabled: Boolean(visitId),
+    refetchInterval: (query) => {
+      const runs = query.state.data;
+      const active = runs?.some(
+        (run) => run.status === "queued" || run.status === "running",
+      );
+      return active ? 2000 : false;
+    },
+  });
+}
+
+export function useAgentRun(runId: string) {
+  return useQuery({
+    queryKey: ["agent-runs", runId],
+    queryFn: () => apiFetch<AgentRun>(`/agent-runs/${runId}`),
+    enabled: Boolean(runId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "queued" || status === "running" ? 2000 : false;
+    },
+  });
+}
+
+export function useOpportunity(opportunityId?: string | null) {
+  return useQuery({
+    queryKey: ["opportunities", opportunityId],
+    queryFn: () => apiFetch<Opportunity>(`/opportunities/${opportunityId}`),
+    enabled: Boolean(opportunityId),
+  });
+}
+
+export function useNotifications(enabled = true) {
+  return useQuery({
+    queryKey: ["notifications"],
+    queryFn: () => apiFetch<Notification[]>("/notifications?limit=20"),
+    enabled,
   });
 }

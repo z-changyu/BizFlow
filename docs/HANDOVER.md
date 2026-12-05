@@ -1,7 +1,7 @@
 # BizFlow AI · 交接文档
 
 > 更新时间：2026-12-05
-> 交接范围：**P0、P1、P2、P3 已完成；P4 尚未开始**
+> 交接范围：**P0、P1、P2、P3、P4 已完成；P5 尚未开始**
 > 代码仓库：`~/projects/bizflow`（WSL 内），Windows 侧访问 `\\wsl$\Ubuntu-24.04\home\Squidward\projects\bizflow`
 > 远程仓库：https://github.com/z-changyu/BizFlow
 
@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P3 已完成：LLM Provider、LangGraph 工作流、AgentRun / AgentEvent / ExtractionEvidence、Agent API、agent-worker 全部落地。后端 **121 个测试通过**，10 条合成样例覆盖金额、日期、客户歧义、缺失证据与重试。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P4 Review。**
+P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker 和 AI Diff 审阅页全部落地。后端 **132 个测试通过**，前端 11 个路由构建成功。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P5 看板、Fixture 与量化评测。**
 
 ---
 
@@ -146,7 +146,21 @@ LLM_SUPPORTS_JSON_OBJECT=true
 | 全量测试 | `pytest -q` | **121 passed** |
 | 真实模型 | 火山方舟 smoke | **阻塞**：`.env` 的 `LLM_API_KEY` / `LLM_MODEL` 为空 |
 
-### 4.5 迁移链
+### 4.5 P4
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| Review API | `tests/test_review_api.py` | approve / approve_with_edits / reject / defer、新建商机、任务分配权限 |
+| 全局幂等 | `test_approve_is_idempotent_and_writes_everything` | 同 key 同 hash 重放不重复写入；不同 hash 409；失败回滚后同 key 可重试 |
+| 单事务写入 | 同一测试 | 商机、history、stage event、provenance、tasks、outbox、audit 一次提交 |
+| 字段组校验 | `test_approve_blocks_fields_with_validation_errors` | 币种/锚点/证据错误阻断直接采纳，只能修改后确认 |
+| Outbox | `tests/test_outbox_worker.py` | 成功投递一次、重复消费去重、失败指数退避后 dead-letter |
+| 通知 | `tests/test_review_api.py` | 列表、未读数、标记已读、跨用户隔离 |
+| 前端 | `pnpm --filter web build` | 11 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications` |
+| 迁移 | `0006_review_outbox` + `alembic check` | idempotency_records / outbox_events / notifications，无 drift |
+| 全量测试 | `pytest -q` | **132 passed** |
+
+### 4.6 迁移链
 
 ```
 0001  初始 14 张表
@@ -154,9 +168,10 @@ LLM_SUPPORTS_JSON_OBJECT=true
 0003  visits.deleted_at / deleted_by + 活跃拜访部分索引
 0004  attachments / attachment_pages / attachment_blocks
 0005  agent_runs / agent_events / extraction_evidences
+0006  idempotency_records / outbox_events / notifications
 ```
 
-### 4.6 演示账号
+### 4.7 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -184,30 +199,32 @@ bizflow/
 │   │   ├── api/
 │   │   │   ├── deps.py              get_current_user / require_csrf / require_permission
 │   │   │   └── routes/              auth, customers, contacts, visits, opportunities,
-│   │   │                            tasks, users, dashboard, health, agent_runs
+│   │   │                            tasks, users, dashboard, health, agent_runs, notifications
 │   │   ├── agent/                   context、prompts、schemas、diff、graph、runner、runs
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
 │   │   ├── domain/                  amount、close_date、opportunity、enums、errors
 │   │   ├── llm/                     base、openai_compatible、fake、factory
-│   │   ├── models/                  identity、crm、opportunity、attachment、agent、audit
+│   │   ├── models/                  identity、crm、opportunity、attachment、agent、review、audit
 │   │   ├── parsers/                 base、text、docx、pdf、image、ocr
-│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent
+│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent、review、notification
 │   │   ├── scripts/seed.py          幂等演示数据
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
-│   │   └── services/                access、audit、opportunity_write、attachments、storage
-│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005
-│   └── tests/                       121 个测试
-├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent 已接入
+│   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006
+│   └── tests/                       132 个测试
+├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox 已接入
 ├── apps/web/
 │   ├── app/
 │   │   ├── login/                   登录页
 │   │   ├── (app)/                   AuthGuard + AppShell
 │   │   │   ├── workbench/           销售/经理工作台 + HR 聚合视图
 │   │   │   ├── customers/           列表 + [id] 详情
-│   │   │   ├── visits/              拜访列表 + [id] 附件/解析
+│   │   │   ├── visits/              拜访列表 + [id] 附件/解析/AI 分析
+│   │   │   ├── agent-runs/[id]/     AI Diff 审阅
 │   │   │   ├── opportunities/       五阶段 Kanban
-│   │   │   └── tasks/               任务列表 + 新建/编辑
+│   │   │   ├── tasks/               任务列表 + 新建/编辑
+│   │   │   └── notifications/       站内通知
 │   │   ├── globals.css
 │   │   └── layout.tsx
 │   ├── components/                  ui、app-shell、auth-guard、login-form、forms/*
@@ -232,6 +249,8 @@ bizflow/
 | 签约时间 | `start/end + precision + anchor_date` 区间 | 保留“明年上半年”语义 |
 | 来源原文 | `opportunity_field_provenance`，不放主表 | 多次拜访不互相覆盖 |
 | 商机写入 | 只走 `OpportunityWriteService` | P4 Review 复用同一套规则 |
+| Review 幂等 | `idempotency_records` UNIQUE(scope,key) + request_hash | 同 hash 重放，不同 hash 409，副作用只提交一次 |
+| 通知 | Review 只写 `outbox_events`；notify-worker 消费后写 `notifications` | 通知失败不回滚业务事务 |
 | Agent 生命周期 | 跑到 `persist_suggestion` 即 END，不做 resume | 人工确认是确定性业务操作 |
 | 未通过校验的建议 | 只存在 `agent_runs.diff_snapshot`，不写业务表 | 表达“有金额但币种未知” |
 | 后台任务 | ARQ + Redis，parse / agent / notify 三队列 | OCR 不能堵通知 |
@@ -250,7 +269,7 @@ bizflow/
 ## 7. 尚未落实的设计债
 
 1. **P3 已落实“未校验建议不落 business 表”**：金额组 CHECK 要求 single 模式币种非空，所以“预算 80 万但没说币种”只停留在 `diff_snapshot` 等人工确认；`tests/test_agent_workflow.py` 对四张业务表做了行数断言。
-2. **P4 幂等要捕获 PostgreSQL 23505**：并发同 key 请求会在唯一约束处阻塞后抛错，必须捕获并重查 `response_snapshot`。
+2. **P4 幂等已捕获 PostgreSQL 23505**：并发同 key 请求由唯一约束串行化，捕获 `IntegrityError` 后重查 `response_snapshot`；当前测试覆盖顺序重放，尚未用两个独立连接做真并发测试。
 3. **HR 明细视图存在产品矛盾**：V1.3 允许 HR 看商机编号/负责人/阶段但禁止客户名称，这样的明细没有业务意义。需要二选一（纯聚合，或允许客户名但禁联系人/金额/原文）。P1 选择了纯聚合。
 4. **评测缺“覆盖率下限”**：只有准确率阈值时，全部输出 `unknown` 也能达标。需要补非 unknown 字段覆盖率 ≥ 60–70%。
 5. **`opportunity_history` 用 JSONB 快照后不可按字段 SQL 查询**：按字段统计要在应用层展开，或补冗余标量列。
@@ -263,33 +282,38 @@ bizflow/
 12. **analyze 入队失败静默**：`enqueue_agent_run` 返回 `False` 时接口仍返回 201，run 会停在 `queued`；需要失败状态或 503。
 13. **`load_principal` 重建权限**：使用用户当前角色与 `VISIT_READ` 权限，未使用 `scope_snapshot`；角色变更会影响历史 run 的权限判断。
 14. **`image_bbox` locator 未实现**：DB CHECK 允许，但解析器没有保存 OCR 框；DOCX 内嵌图片仍只提示不 OCR。
+15. **`idempotency_records` 无过期清理**：会随 Review 请求长期增长；需要 TTL、归档或按 scope 清理策略。
+16. **通知只有站内信**：notify-worker 只写 `notifications`，没有邮件/IM 推送；失败重试到 dead-letter 后需要人工排查入口。
+17. **Outbox 即时性依赖入队**：Review 提交后会尝试 enqueue notify 任务；Redis 不可用时只能等每分钟 cron，延迟最高约 1 分钟。
+18. **已处理的 AgentRun 不能重新打开**：拒绝/暂缓后只能重新发起分析；需要补“撤销审阅”或新 Run 关联策略。
 
 ---
 
-## 8. P3 已完成与下一步 P4
+## 8. P4 已完成与下一步 P5
 
-### P3 已完成
+### P4 已完成
 
-目标已达成：Provider、LangGraph、AgentRun / AgentEvent / ExtractionEvidence、Agent API 和 agent-worker 均已落地。
+目标已达成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker 和 AI Diff 审阅页均已落地。
 
-- Provider：`app/llm/`；优先 JSON Schema，服务端拒绝时降级 `json_object`，再失败则去掉 `response_format`；输出统一过 Pydantic。
-- 工作流：`load_visit_context → extract_visit_fields → resolve_customer → resolve_opportunity → validate_fields（含 build_diff）→ persist_suggestion → END`；不 resume。
-- 校验：金额 single/range 缺币种或估算标记、日期缺精度、相对时间缺锚点、客户多候选、证据附件/页/段落/表格单元不存在，都只进 `diff_snapshot` 的 `validation_errors`。
-- 证据：page / paragraph / table_cell / char_range 可解析才写 `extraction_evidences`；`image_bbox` 暂不支持。
-- 写入边界：只写 `agent_runs` / `agent_events` / `extraction_evidences`，业务表零写入。
-- API：`POST /api/visits/{id}/analyze`、`GET /api/visits/{id}/agent-runs`、`GET /api/agent-runs/{id}`、`GET /api/agent-runs/{id}/events`。
-- Worker：`run_agent` 只做模型推理；Provider 配置失败直接 mark failed。
+- Review API：`POST /api/agent-runs/{id}/review`，支持 `approve` / `approve_with_edits` / `reject` / `defer`；必须带 `Idempotency-Key`。
+- 幂等：`idempotency_records` UNIQUE(scope, key) + `request_hash`；同 key 同 hash 重放原 `response_snapshot`，不同 hash 409；`IntegrityError` 捕获后重查。
+- 事务：权限重检、`opportunity.version` 乐观锁、商机更新、history、stage event、provenance、tasks、outbox、audit、AgentRun.review_status 在同一事务提交。
+- 字段组：金额 single/range/unknown 与日期 start/end/precision/anchor 整组校验；直接采纳遇到校验错误返回 422，必须修改后确认。
+- 证据：provenance 写入 `source_attachment_id`、`evidence_id`、原文、单位与锚点。
+- Outbox：Review 只写 `outbox_events`；notify-worker 消费后写 `notifications`，失败指数退避，5 次后 dead-letter。
+- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可编辑后确认；`/notifications` 查看站内通知。
 
-### 下一步：P4 人工确认、幂等、事务与 Outbox
+### 下一步：P5 经营看板、Fixture 与量化评测
 
-1. 前端 AI Diff 页：原值、建议值、证据原文、来源附件/页码/段落、校验提示。
-2. Review API `POST /api/agent-runs/{id}/review`，必须带 `Idempotency-Key` 并计算 `request_hash`。
-3. `idempotency_records`：同 key 同 hash 返回 `response_snapshot`；同 key 不同 hash 返回 409；并发重复由唯一约束串行化。
-4. 权限重检、`opportunity.version` 乐观锁、金额/日期字段组整组校验。
-5. 单事务写 `opportunities`、`opportunity_history`、`opportunity_stage_events`、`opportunity_field_provenance`、`followup_tasks`、`outbox_events`、`audit_logs`，并更新 `AgentRun.review_status`。
-6. notify-worker 消费 Outbox；通知失败不回滚业务事务。
+1. 定义指标分子、分母、时间窗、去重规则和数据范围。
+2. 实现拜访趋势、商机阶段分布、阶段停留时间、任务逾期和团队聚合金额。
+3. HR 看板严格执行字段白名单和小样本金额抑制。
+4. 实现 AgentRun 录制：输入、附件解析报告、事件、工具输入输出、结构化输出、Diff 和版本元数据。
+5. 实现 ReplayProvider / ReplayRunner：不访问外部模型、不执行真实副作用，按事件序列回放。
+6. 建立 30—50 条 Gold Dataset；按字段准确率、Evidence 定位率、unknown 覆盖和重复副作用评测。
+7. 采集人工基线：数据交接次数、拜访到商机更新时间、HR 周报制作耗时。
 
-**P4 验收**：同 key 同 hash / 不同 hash / 并发重复、version 过期、权限撤销、字段组非法都返回正确状态；一次 Review 的副作用全部原子提交。
+**P5 验收**：看板指标可复算；Replay 结果可重复；Gold Dataset 有覆盖率下限和 Evidence 定位率。
 
 ### P2 任务清单（已完成，保留作记录）
 
@@ -396,6 +420,9 @@ Windows 侧可直接访问 `http://localhost:8000` 和 `http://localhost:3000`�
 16. **agent-worker 也必须单独启动**：`analyze` 只入队；worker 不跑时 run 会停在 queued。
 17. **Windows 侧不能直接跑 WSL 的 venv**：`../../.venv/bin/ruff` 会报 `Exec format error`；用 `wsl.exe -d Ubuntu-24.04 -- bash -lc '...'`。
 18. **火山方舟的 `response_format` 能力因模型而异**：已实现 `json_schema → json_object → 无 response_format` 三级降级，提示词里始终内嵌完整 Schema。
+19. **Review 事务内不能调用外部服务**：通知只写 Outbox；notify-worker 失败不会回滚商机更新。
+20. **`Idempotency-Key` 由客户端生成**：前端按请求 payload 绑定 key；同 payload 重试复用 key，payload 变化自动换新 key。
+21. **Review 失败要整体回滚**：包括 `idempotency_records`；否则同 key 会被“处理中”卡住。`test_version_conflict_rolls_back_and_allows_retry` 覆盖了这条。
 
 ---
 
@@ -408,10 +435,10 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **121 passed**
-3. `cd ~/projects/bizflow && pnpm --filter web build` → 10 个路由构建成功
-4. 起后端、parse-worker、agent-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **132 passed**
+3. `cd ~/projects/bizflow && pnpm --filter web build` → 11 个路由构建成功
+4. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
-6. 从第 8 节 P4 任务清单第 1 项开始
+6. 从第 8 节 P5 任务清单第 1 项开始
 
 有任何与前文描述不符的现象，优先怀疑环境而非代码——P0/P1/P2 的每一条都是有实测输出的。

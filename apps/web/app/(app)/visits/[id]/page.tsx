@@ -2,15 +2,17 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarClock,
+  ChevronRight,
   FileText,
   Image as ImageIcon,
   Paperclip,
   RefreshCw,
+  Sparkles,
   Upload,
 } from "lucide-react";
 
@@ -28,16 +30,21 @@ import {
 } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { VISIT_STATUS_LABELS } from "@/lib/constants";
+import {
+  AGENT_RUN_STATUS_LABELS,
+  REVIEW_STATUS_LABELS,
+  VISIT_STATUS_LABELS,
+} from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import {
+  useAgentRuns,
   useAttachments,
   useContacts,
   useCustomers,
   useUserMap,
   useVisit,
 } from "@/lib/hooks";
-import type { Attachment, ParseStatus } from "@/lib/types";
+import type { AgentRun, Attachment, ParseStatus } from "@/lib/types";
 
 const PARSE_LABELS: Record<ParseStatus, string> = {
   pending: "排队中",
@@ -66,8 +73,10 @@ export default function VisitDetailPage() {
   const id = params.id;
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const visitQuery = useVisit(id);
@@ -75,9 +84,25 @@ export default function VisitDetailPage() {
   const visit = visitQuery.data;
   const contacts = useContacts(visit?.customer_id);
   const attachments = useAttachments(id);
+  const agentRuns = useAgentRuns(id);
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
+
+  const analyze = useMutation({
+    mutationFn: () =>
+      apiFetch<AgentRun>(`/visits/${id}/analyze`, { method: "POST" }),
+    onSuccess: (run) => {
+      setAgentError(null);
+      void queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+      router.push(`/agent-runs/${run.id}`);
+    },
+    onError: (err) => {
+      setAgentError(
+        err instanceof ApiError ? err.message : "启动 AI 分析失败，请稍后重试",
+      );
+    },
+  });
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
@@ -352,6 +377,98 @@ export default function VisitDetailPage() {
                         ) : null}
                       </details>
                     ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>AI 建议</CardTitle>
+            <p className="mt-1 text-xs text-slate-500">
+              从拜访纪要与已解析附件提取字段，生成可逐项审阅的 Diff。
+            </p>
+          </div>
+          <Button onClick={() => analyze.mutate()} loading={analyze.isPending}>
+            <Sparkles className="h-4 w-4" />
+            开始 AI 分析
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {agentError ? <Alert>{agentError}</Alert> : null}
+          {agentRuns.error ? <Alert>{agentRuns.error.message}</Alert> : null}
+          {agentRuns.isLoading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : (agentRuns.data ?? []).length === 0 ? (
+            <EmptyState
+              title="还没有 AI 建议"
+              description="启动分析后，字段级建议、证据与校验提示会显示在这里。"
+            />
+          ) : (
+            <ul className="space-y-3">
+              {(agentRuns.data ?? []).slice(0, 5).map((run) => {
+                const errorMessage = (
+                  run.output?.error as { message?: string } | undefined
+                )?.message;
+                return (
+                  <li
+                    key={run.id}
+                    className="rounded-xl border border-slate-200 bg-white p-4"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            tone={
+                              run.status === "completed"
+                                ? "emerald"
+                                : run.status === "failed"
+                                  ? "rose"
+                                  : "sky"
+                            }
+                          >
+                            {AGENT_RUN_STATUS_LABELS[run.status]}
+                          </Badge>
+                          <Badge
+                            tone={
+                              run.review_status === "pending"
+                                ? "amber"
+                                : run.review_status === "rejected"
+                                  ? "rose"
+                                  : "indigo"
+                            }
+                          >
+                            {REVIEW_STATUS_LABELS[run.review_status]}
+                          </Badge>
+                          <span className="text-xs text-slate-400">
+                            {formatDateTime(run.created_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-500">
+                          {run.status === "queued" || run.status === "running"
+                            ? "AI 正在分析，稍后自动刷新。"
+                            : run.status === "failed"
+                              ? errorMessage ?? "分析失败，可重新发起。"
+                              : run.review_status === "pending"
+                                ? "建议已生成，等待人工确认。"
+                                : "该建议已完成审阅。"}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/agent-runs/${run.id}`}
+                        className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        {run.status === "completed" &&
+                        run.review_status === "pending"
+                          ? "审阅建议"
+                          : "查看详情"}
+                        <ChevronRight className="h-4 w-4" />
+                      </Link>
+                    </div>
                   </li>
                 );
               })}

@@ -175,3 +175,116 @@ export interface AttachmentReport {
   page_count: number;
   block_count: number;
 }
+
+export type AgentRunStatus = "queued" | "running" | "completed" | "failed";
+export type ReviewStatus =
+  | "pending"
+  | "approved"
+  | "approved_with_edits"
+  | "rejected"
+  | "deferred";
+export type ReviewDecision =
+  | "approve"
+  | "approve_with_edits"
+  | "reject"
+  | "defer";
+
+export interface Evidence {
+  attachment_id: string | null;
+  locator_type: string | null;
+  locator: Record<string, unknown>;
+  source_text: string | null;
+}
+
+export interface DiffField {
+  field_group: string;
+  field: string;
+  old_value: unknown;
+  new_value: unknown;
+  source_text: string | null;
+  evidence: Evidence | null;
+  confidence: number;
+  requires_confirmation: boolean;
+  validation_errors: string[];
+}
+
+export interface DiffTask {
+  title: string;
+  due_at: string | null;
+  priority: TaskPriority;
+  evidence: Evidence | null;
+}
+
+export interface AgentDiff {
+  fields: DiffField[];
+  customer_candidates: Array<{
+    id: string;
+    name: string;
+    industry: string | null;
+  }>;
+  opportunity_candidates: Array<{
+    id: string;
+    name: string;
+    stage_code: string;
+    status: string;
+    version: number;
+  }>;
+  target_opportunity_id: string | null;
+  tasks: DiffTask[];
+  summary: string | null;
+  warnings: string[];
+  confidence_policy_version: string;
+}
+
+export interface AgentRun {
+  id: string;
+  visit_id: string;
+  status: AgentRunStatus;
+  review_status: ReviewStatus;
+  provider: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  schema_version: string | null;
+  workflow_version: string | null;
+  confidence_policy_version: string | null;
+  diff: AgentDiff | null;
+  output: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewTaskInput {
+  title: string;
+  assignee_id?: string | null;
+  due_at?: string | null;
+  priority: TaskPriority;
+}
+
+export interface ReviewChanges {
+  name?: string;
+  status?: OpportunityStatus;
+  stage_code?: StageCode;
+  amount_group?: Record<string, unknown>;
+  expected_close_group?: Record<string, unknown>;
+}
+
+export interface ReviewResult {
+  agent_run_id: string;
+  decision: ReviewDecision;
+  review_status: ReviewStatus;
+  opportunity: Opportunity | null;
+  opportunity_created: boolean;
+  changed_groups: string[];
+  task_ids: string[];
+  replayed: boolean;
+}
+
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
