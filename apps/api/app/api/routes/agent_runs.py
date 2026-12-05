@@ -47,6 +47,9 @@ def agent_run_out(run: AgentRun) -> AgentRunOut:
         confidence_policy_version=run.confidence_policy_version,
         diff=run.diff_snapshot,
         output=run.output_snapshot,
+        usage=run.llm_usage,
+        cost=run.llm_cost,
+        cost_currency=run.llm_cost_currency,
         created_at=run.created_at,
         updated_at=run.updated_at,
     )

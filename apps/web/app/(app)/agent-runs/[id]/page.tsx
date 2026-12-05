@@ -414,6 +414,25 @@ export default function AgentRunReviewPage() {
         ) : null}
       </div>
 
+      {run.usage ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
+          <span>
+            Token：输入 {run.usage.prompt_tokens.toLocaleString()} / 输出{" "}
+            {run.usage.completion_tokens.toLocaleString()} / 合计{" "}
+            {run.usage.total_tokens.toLocaleString()}
+          </span>
+          <span>调用 {run.usage.calls} 次</span>
+          {run.usage.cached_tokens ? (
+            <span>缓存命中 {run.usage.cached_tokens.toLocaleString()}</span>
+          ) : null}
+          <span className="font-medium text-slate-700">
+            {run.cost
+              ? `预估费用 ${run.cost_currency ?? ""} ${Number(run.cost).toFixed(4)}`
+              : "费用未配置（填写 LLM_*_PRICE_PER_MILLION 后按新 Run 计算）"}
+          </span>
+        </div>
+      ) : null}
+
       {run.status === "failed" ? (
         <Alert>
           {(run.output?.error as { message?: string } | undefined)?.message ??

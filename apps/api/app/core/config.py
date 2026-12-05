@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -40,6 +41,9 @@ class Settings(BaseSettings):
     llm_supports_tool_calling: bool = False
     llm_max_retries: int = 2
     llm_timeout_seconds: int = 120
+    llm_input_price_per_million: Decimal | None = None
+    llm_output_price_per_million: Decimal | None = None
+    llm_cost_currency: str = "CNY"
     agent_max_context_chars: int = 30000
 
     arq_parse_queue: str = "parse"

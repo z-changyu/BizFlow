@@ -36,6 +36,8 @@ async def test_analyze_visit_creates_and_reads_run(
     assert body["provider"] == settings.llm_provider
     assert body["prompt_version"] is not None
     assert body["diff"] is None
+    assert body["usage"] is None
+    assert body["cost"] is None
 
     run_id = body["id"]
     listed = await client.get(

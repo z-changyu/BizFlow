@@ -13,6 +13,7 @@ from app.llm.base import (
     LLMConfigError,
     LLMOutputError,
     LLMRequestError,
+    LLMUsage,
 )
 
 
@@ -65,6 +66,7 @@ class OpenAICompatibleProvider:
         self.supports_json_schema = supports_json_schema
         self.supports_json_object = supports_json_object
         self._client = client
+        self.usage: list[LLMUsage] = []
 
     @property
     def _url(self) -> str:
@@ -115,6 +117,35 @@ class OpenAICompatibleProvider:
             raise LLMOutputError("LLM 响应内容为空")
         return text
 
+    def _record_usage(self, data: dict[str, Any]) -> None:
+        raw = data.get("usage")
+        if not isinstance(raw, dict):
+            return
+
+        def as_int(value: Any) -> int:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return 0
+
+        prompt_tokens = as_int(raw.get("prompt_tokens"))
+        completion_tokens = as_int(raw.get("completion_tokens"))
+        total_tokens = as_int(raw.get("total_tokens")) or (
+            prompt_tokens + completion_tokens
+        )
+        cached_tokens = as_int(raw.get("prompt_cache_hit_tokens"))
+        details = raw.get("prompt_tokens_details")
+        if isinstance(details, dict):
+            cached_tokens = max(cached_tokens, as_int(details.get("cached_tokens")))
+        self.usage.append(
+            LLMUsage(
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                cached_tokens=cached_tokens,
+            )
+        )
+
     async def generate_structured(
         self,
         messages: list[dict[str, str]],
@@ -151,6 +182,7 @@ class OpenAICompatibleProvider:
             else:
                 raise
 
+        self._record_usage(data)
         text = self._extract_content(data)
         try:
             parsed = json.loads(_strip_fences(text))
@@ -172,4 +204,5 @@ class OpenAICompatibleProvider:
                 "temperature": 0,
             }
         )
+        self._record_usage(data)
         return self._extract_content(data)

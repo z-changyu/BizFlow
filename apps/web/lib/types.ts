@@ -236,6 +236,14 @@ export interface AgentDiff {
   confidence_policy_version: string;
 }
 
+export interface TokenUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cached_tokens: number;
+  calls: number;
+}
+
 export interface AgentRun {
   id: string;
   visit_id: string;
@@ -249,6 +257,9 @@ export interface AgentRun {
   confidence_policy_version: string | null;
   diff: AgentDiff | null;
   output: Record<string, unknown> | null;
+  usage: TokenUsage | null;
+  cost: string | null;
+  cost_currency: string | null;
   created_at: string;
   updated_at: string;
 }

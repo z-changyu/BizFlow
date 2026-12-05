@@ -447,6 +447,14 @@ export default function VisitDetailPage() {
                           <span className="text-xs text-slate-400">
                             {formatDateTime(run.created_at)}
                           </span>
+                          {run.usage ? (
+                            <span className="text-xs text-slate-400">
+                              · {run.usage.total_tokens.toLocaleString()} tokens
+                              {run.cost
+                                ? ` · ${run.cost_currency ?? ""} ${Number(run.cost).toFixed(4)}`
+                                : ""}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="mt-1.5 text-xs text-slate-500">
                           {run.status === "queued" || run.status === "running"

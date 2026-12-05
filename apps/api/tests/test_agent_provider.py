@@ -64,6 +64,37 @@ async def test_json_schema_falls_back_on_unsupported_error() -> None:
     assert "response_format" not in calls[1]
 
 
+async def test_usage_is_recorded_from_response() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"ok": true}'}}],
+                "usage": {
+                    "prompt_tokens": 120,
+                    "completion_tokens": 30,
+                    "total_tokens": 150,
+                    "prompt_tokens_details": {"cached_tokens": 20},
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = _provider(client)
+        await provider.generate_structured(
+            [{"role": "user", "content": "hello"}], {"type": "object"}
+        )
+
+    assert len(provider.usage) == 1
+    assert provider.usage[0].to_dict() == {
+        "prompt_tokens": 120,
+        "completion_tokens": 30,
+        "total_tokens": 150,
+        "cached_tokens": 20,
+        "calls": 1,
+    }
+
+
 async def test_json_object_falls_back_on_unsupported_error() -> None:
     calls: list[dict] = []
 

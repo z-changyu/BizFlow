@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel
@@ -20,6 +21,9 @@ class AgentRunOut(BaseModel):
     confidence_policy_version: str | None
     diff: dict[str, Any] | None
     output: dict[str, Any] | None
+    usage: dict[str, Any] | None
+    cost: Decimal | None
+    cost_currency: str | None
     created_at: datetime
     updated_at: datetime
 

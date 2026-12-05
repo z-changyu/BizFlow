@@ -1,6 +1,34 @@
 """LLM provider protocol and errors."""
 
+from dataclasses import dataclass
 from typing import Any, Protocol
+
+
+@dataclass
+class LLMUsage:
+    """Token usage reported by one chat-completions call."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cached_tokens: int = 0
+    calls: int = 1
+
+    def add(self, other: "LLMUsage") -> None:
+        self.prompt_tokens += other.prompt_tokens
+        self.completion_tokens += other.completion_tokens
+        self.total_tokens += other.total_tokens
+        self.cached_tokens += other.cached_tokens
+        self.calls += other.calls
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "cached_tokens": self.cached_tokens,
+            "calls": self.calls,
+        }
 
 
 class LLMError(Exception):
@@ -34,6 +62,8 @@ class LLMOutputError(LLMError):
 
 
 class LLMProvider(Protocol):
+    usage: list[LLMUsage]
+
     async def generate_structured(
         self,
         messages: list[dict[str, str]],

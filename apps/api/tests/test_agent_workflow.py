@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -10,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.runner import execute_agent_run
 from app.agent.runs import create_agent_run
-from app.llm.base import LLMRequestError
+from app.core.config import settings
+from app.llm.base import LLMRequestError, LLMUsage
 from app.llm.fake import FakeProvider
 from app.models import (
     AgentEvent,
@@ -560,6 +562,76 @@ async def test_full_run_persists_evidence_and_events(
     ]
 
 
+async def test_agent_run_records_token_usage_and_cost(
+    db_session: AsyncSession, org: dict[str, Team], monkeypatch
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    monkeypatch.setattr(
+        settings, "llm_input_price_per_million", Decimal("2")
+    )
+    monkeypatch.setattr(
+        settings, "llm_output_price_per_million", Decimal("8")
+    )
+    monkeypatch.setattr(settings, "llm_cost_currency", "CNY")
+    provider = FakeProvider(
+        [_base_extraction(env)],
+        usages=[
+            LLMUsage(
+                prompt_tokens=1000,
+                completion_tokens=500,
+                total_tokens=1500,
+            )
+        ],
+    )
+    run = await create_agent_run(
+        db_session, visit=env["visit"], principal=env["principal"]
+    )
+
+    result = await execute_agent_run(db_session, run.id, provider)
+
+    assert result is not None
+    assert result.status == "completed"
+    assert result.llm_usage == {
+        "prompt_tokens": 1000,
+        "completion_tokens": 500,
+        "total_tokens": 1500,
+        "cached_tokens": 0,
+        "calls": 1,
+    }
+    assert result.llm_cost == Decimal("0.0060")
+    assert result.llm_cost_currency == "CNY"
+
+
+async def test_agent_run_aggregates_usage_across_retries(
+    db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    invalid = _base_extraction(env)
+    invalid["stage_code"] = "bad_stage"
+    provider = FakeProvider(
+        [invalid, _base_extraction(env)],
+        usages=[
+            LLMUsage(prompt_tokens=100, completion_tokens=40, total_tokens=140),
+            LLMUsage(prompt_tokens=200, completion_tokens=60, total_tokens=260),
+        ],
+    )
+    run = await create_agent_run(
+        db_session, visit=env["visit"], principal=env["principal"]
+    )
+
+    result = await execute_agent_run(db_session, run.id, provider)
+
+    assert result is not None
+    assert result.status == "completed"
+    assert result.llm_usage == {
+        "prompt_tokens": 300,
+        "completion_tokens": 100,
+        "total_tokens": 400,
+        "cached_tokens": 0,
+        "calls": 2,
+    }
+
+
 async def test_agent_run_retries_invalid_output(
     db_session: AsyncSession, org: dict[str, Team]
 ) -> None:
@@ -591,7 +663,13 @@ async def test_agent_run_fails_after_retries_exhausted(
     env = await _seed_agent_env(db_session, org)
     invalid = _base_extraction(env)
     invalid["stage_code"] = "bad_stage"
-    provider = FakeProvider([invalid, invalid, invalid])
+    provider = FakeProvider(
+        [invalid, invalid, invalid],
+        usages=[
+            LLMUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15)
+            for _ in range(3)
+        ],
+    )
     run = await create_agent_run(
         db_session, visit=env["visit"], principal=env["principal"]
     )
@@ -603,6 +681,8 @@ async def test_agent_run_fails_after_retries_exhausted(
     assert result.status == "failed"
     assert result.output_snapshot["error"]["code"] == "llm_output_error"
     assert len(provider.calls) == 3
+    assert result.llm_usage["calls"] == 3
+    assert result.llm_usage["prompt_tokens"] == 30
     assert await _business_counts(db_session) == baseline
 
     events = (

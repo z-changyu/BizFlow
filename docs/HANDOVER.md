@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker 和 AI Diff 审阅页全部落地。后端 **132 个测试通过**，前端 11 个路由构建成功。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P5 看板、Fixture 与量化评测。**
+P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker、AI Diff 审阅页和 LLM token/费用记录全部落地。后端 **135 个测试通过**，前端 11 个路由构建成功。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P5 看板、Fixture 与量化评测。**
 
 ---
 
@@ -87,9 +87,13 @@ LLM_API_KEY=            # 必填
 LLM_MODEL=              # 必填，Ark endpoint id 或模型 id
 LLM_SUPPORTS_JSON_SCHEMA=false
 LLM_SUPPORTS_JSON_OBJECT=true
+# 费用估算：每百万 token 单价，两项都配置后才计算
+# LLM_INPUT_PRICE_PER_MILLION=2.0
+# LLM_OUTPUT_PRICE_PER_MILLION=8.0
+LLM_COST_CURRENCY=CNY
 ```
 
-没有 key 时用 `LLM_PROVIDER=fake` 或 `FakeProvider` 开发；Agent 测试不访问外网。
+没有 key 时用 `LLM_PROVIDER=fake` 或 `FakeProvider` 开发；Agent 测试不访问外网。费用单价必须按火山方舟当前 DeepSeek 价格自行填写，代码不内置价格。
 
 ---
 
@@ -156,9 +160,10 @@ LLM_SUPPORTS_JSON_OBJECT=true
 | 字段组校验 | `test_approve_blocks_fields_with_validation_errors` | 币种/锚点/证据错误阻断直接采纳，只能修改后确认 |
 | Outbox | `tests/test_outbox_worker.py` | 成功投递一次、重复消费去重、失败指数退避后 dead-letter |
 | 通知 | `tests/test_review_api.py` | 列表、未读数、标记已读、跨用户隔离 |
+| Token/费用 | `tests/test_agent_workflow.py` | 按 Run 累计输入/输出 token；按配置单价计算费用；失败与重试也记录 |
 | 前端 | `pnpm --filter web build` | 11 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications` |
-| 迁移 | `0006_review_outbox` + `alembic check` | idempotency_records / outbox_events / notifications，无 drift |
-| 全量测试 | `pytest -q` | **132 passed** |
+| 迁移 | `0006_review_outbox` + `0007_agent_usage` + `alembic check` | idempotency_records / outbox_events / notifications / agent_runs 费用列，无 drift |
+| 全量测试 | `pytest -q` | **135 passed** |
 
 ### 4.6 迁移链
 
@@ -169,6 +174,7 @@ LLM_SUPPORTS_JSON_OBJECT=true
 0004  attachments / attachment_pages / attachment_blocks
 0005  agent_runs / agent_events / extraction_evidences
 0006  idempotency_records / outbox_events / notifications
+0007  agent_runs.llm_usage / llm_cost / llm_cost_currency
 ```
 
 ### 4.7 演示账号
@@ -204,15 +210,15 @@ bizflow/
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
 │   │   ├── domain/                  amount、close_date、opportunity、enums、errors
-│   │   ├── llm/                     base、openai_compatible、fake、factory
+│   │   ├── llm/                     base、openai_compatible、fake、factory、pricing
 │   │   ├── models/                  identity、crm、opportunity、attachment、agent、review、audit
 │   │   ├── parsers/                 base、text、docx、pdf、image、ocr
 │   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent、review、notification
 │   │   ├── scripts/seed.py          幂等演示数据
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox
-│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006
-│   └── tests/                       132 个测试
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007
+│   └── tests/                       135 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox 已接入
 ├── apps/web/
 │   ├── app/
@@ -286,6 +292,9 @@ bizflow/
 16. **通知只有站内信**：notify-worker 只写 `notifications`，没有邮件/IM 推送；失败重试到 dead-letter 后需要人工排查入口。
 17. **Outbox 即时性依赖入队**：Review 提交后会尝试 enqueue notify 任务；Redis 不可用时只能等每分钟 cron，延迟最高约 1 分钟。
 18. **已处理的 AgentRun 不能重新打开**：拒绝/暂缓后只能重新发起分析；需要补“撤销审阅”或新 Run 关联策略。
+19. **费用单价需手工配置**：代码不内置火山方舟价格；未配置两项单价时只记录 token，不计算金额。
+20. **缓存 token 未单独计价**：`cached_tokens` 已记录，但费用仍按普通输入 token 计算；如果 Ark 对缓存命中给折扣，需要补缓存单价。
+21. **没有跨 Run 费用汇总**：当前只按 AgentRun 记录；P5 看板需要补按用户/团队/时间窗聚合和预算告警。
 
 ---
 
@@ -301,7 +310,8 @@ bizflow/
 - 字段组：金额 single/range/unknown 与日期 start/end/precision/anchor 整组校验；直接采纳遇到校验错误返回 422，必须修改后确认。
 - 证据：provenance 写入 `source_attachment_id`、`evidence_id`、原文、单位与锚点。
 - Outbox：Review 只写 `outbox_events`；notify-worker 消费后写 `notifications`，失败指数退避，5 次后 dead-letter。
-- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可编辑后确认；`/notifications` 查看站内通知。
+- 成本：Provider 解析 `usage`，按 Run 累计 prompt/completion/cached token 与调用次数；配置每百万 token 单价后写入 `llm_cost` / `llm_cost_currency`。
+- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可编辑后确认，并显示 token 与预估费用；`/notifications` 查看站内通知。
 
 ### 下一步：P5 经营看板、Fixture 与量化评测
 
@@ -435,7 +445,7 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **132 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **135 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 11 个路由构建成功
 4. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
