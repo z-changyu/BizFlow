@@ -4,8 +4,18 @@ from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Permission, Role, RolePermission, Team, User, UserSession
+from app.models import (
+    Customer,
+    Opportunity,
+    Permission,
+    Role,
+    RolePermission,
+    Team,
+    User,
+    UserSession,
+)
 from app.security.passwords import hash_password
+from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey, ScopeType
 
 ORIGIN = {"Origin": "http://localhost:3000"}
@@ -48,6 +58,59 @@ async def create_user(
     db.add(user)
     await db.flush()
     return user
+
+
+async def create_customer(
+    db: AsyncSession, name: str, owner: User, team: Team
+) -> Customer:
+    customer = Customer(
+        name=name,
+        owner_user_id=owner.id,
+        team_id=team.id,
+        status="active",
+        version=1,
+    )
+    db.add(customer)
+    await db.flush()
+    return customer
+
+
+async def create_opportunity(
+    db: AsyncSession,
+    customer: Customer,
+    owner: User,
+    team: Team,
+    *,
+    name: str = "测试商机",
+) -> Opportunity:
+    opportunity = Opportunity(
+        customer_id=customer.id,
+        name=name,
+        owner_user_id=owner.id,
+        team_id=team.id,
+        stage_code="initial_contact",
+        status="open",
+        amount_mode="unknown",
+        expected_close_precision="unknown",
+        version=1,
+    )
+    db.add(opportunity)
+    await db.flush()
+    return opportunity
+
+
+def make_principal(user: User, role: Role, scope: ScopeType | str) -> Principal:
+    current = CurrentUser(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        role_id=role.id,
+        role_code=role.role_code,
+        team_id=user.team_id,
+        session_id=uuid.uuid4(),
+        session_token="test-token",
+    )
+    return Principal(user=current, scope_type=str(scope))
 
 
 async def grant_permission(

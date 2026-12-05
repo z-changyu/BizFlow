@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import request_id_ctx
+from app.domain.errors import DomainError
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,13 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=422,
             content=_envelope("validation_failed", "请求参数校验失败", details),
+        )
+
+    @app.exception_handler(DomainError)
+    async def domain_exception_handler(request: Request, exc: DomainError):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_envelope(exc.code, exc.message, exc.details),
         )
 
     @app.exception_handler(Exception)

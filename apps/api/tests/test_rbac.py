@@ -2,9 +2,16 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Customer, Team, User
+from app.models import Team
 from app.security.rbac import PermissionKey, ScopeType
-from tests.helpers import create_role, create_team, create_user, grant_permission, login
+from tests.helpers import (
+    create_customer,
+    create_role,
+    create_team,
+    create_user,
+    grant_permission,
+    login,
+)
 
 
 @pytest_asyncio.fixture
@@ -13,21 +20,6 @@ async def org(db_session: AsyncSession) -> dict[str, Team]:
     east = await create_team(db_session, "华东组", root)
     north = await create_team(db_session, "华北组", root)
     return {"root": root, "east": east, "north": north}
-
-
-async def create_customer(
-    db: AsyncSession, name: str, owner: User, team: Team
-) -> Customer:
-    customer = Customer(
-        name=name,
-        owner_user_id=owner.id,
-        team_id=team.id,
-        status="active",
-        version=1,
-    )
-    db.add(customer)
-    await db.flush()
-    return customer
 
 
 async def visible_names(client: AsyncClient) -> set[str]:
