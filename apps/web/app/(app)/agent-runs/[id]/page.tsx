@@ -31,6 +31,7 @@ import {
   Textarea,
 } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import {
   AGENT_RUN_STATUS_LABELS,
   AMOUNT_MODE_LABELS,
@@ -41,7 +42,7 @@ import {
 } from "@/lib/constants";
 import { localInputToIso, toLocalInput } from "@/lib/datetime";
 import { formatDateTime } from "@/lib/format";
-import { useAgentRun, useOpportunity } from "@/lib/hooks";
+import { useAgentRun, useOpportunity, useUsers } from "@/lib/hooks";
 import type {
   AmountMode,
   ClosePrecision,
@@ -51,6 +52,8 @@ import type {
   StageCode,
   TaskPriority,
 } from "@/lib/types";
+
+const WRITABLE_GROUPS = new Set(["stage", "amount", "expected_close"]);
 
 const FIELD_LABELS: Record<string, string> = {
   "customer.customer_name": "客户名称",
@@ -65,6 +68,7 @@ interface TaskDraft {
   title: string;
   due_at: string;
   priority: TaskPriority;
+  assignee_id: string;
 }
 
 function fieldLabel(field: DiffField): string {
@@ -128,6 +132,10 @@ export default function AgentRunReviewPage() {
   const params = useParams<{ id: string }>();
   const runId = params.id;
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canAssign =
+    user?.role_code === "sales_manager" || user?.role_code === "admin";
+  const usersQuery = useUsers(canAssign);
   const runQuery = useAgentRun(runId);
   const run = runQuery.data;
   const diff = run?.diff ?? null;
@@ -150,6 +158,9 @@ export default function AgentRunReviewPage() {
   const [closeSourceText, setCloseSourceText] = useState("");
   const [anchorDate, setAnchorDate] = useState("");
   const [tasks, setTasks] = useState<TaskDraft[]>([]);
+  const [selectedGroups, setSelectedGroups] = useState<
+    Record<string, boolean>
+  >({});
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -222,9 +233,19 @@ export default function AgentRunReviewPage() {
         title: task.title,
         due_at: toLocalInput(task.due_at),
         priority: task.priority,
+        assignee_id: user?.id ?? "",
       })),
     );
-  }, [diff, opportunity]);
+
+    const selected: Record<string, boolean> = {};
+    for (const field of diff.fields) {
+      if (WRITABLE_GROUPS.has(field.field_group)) {
+        selected[field.field_group] =
+          field.validation_errors.length === 0 && field.new_value !== null;
+      }
+    }
+    setSelectedGroups(selected);
+  }, [diff, opportunity, user?.id]);
 
   const mutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
@@ -297,6 +318,20 @@ export default function AgentRunReviewPage() {
     };
   }
 
+  function buildSelectedChanges() {
+    const changes: Record<string, unknown> = {};
+    if (selectedGroups.stage) {
+      changes.stage_code = stageCode;
+    }
+    if (selectedGroups.amount) {
+      changes.amount_group = buildAmountGroup();
+    }
+    if (selectedGroups.expected_close) {
+      changes.expected_close_group = buildCloseGroup();
+    }
+    return changes;
+  }
+
   function submit(decision: ReviewDecision) {
     setError(null);
     setSuccess(null);
@@ -311,17 +346,14 @@ export default function AgentRunReviewPage() {
       mutation.mutate({
         decision: "approve_with_edits",
         ...base,
-        changes: {
-          stage_code: stageCode,
-          amount_group: buildAmountGroup(),
-          expected_close_group: buildCloseGroup(),
-        },
+        changes: buildSelectedChanges(),
         tasks: tasks
           .filter((task) => task.title.trim())
           .map((task) => ({
             title: task.title.trim(),
             due_at: localInputToIso(task.due_at),
             priority: task.priority,
+            assignee_id: task.assignee_id || null,
           })),
         comment: comment || null,
       });
@@ -359,11 +391,27 @@ export default function AgentRunReviewPage() {
   const blockingFields = (diff?.fields ?? []).filter(
     (item) => item.validation_errors.length > 0,
   );
+  const writableFields = (diff?.fields ?? []).filter((item) =>
+    WRITABLE_GROUPS.has(item.field_group),
+  );
+  const selectedCount = writableFields.filter(
+    (item) => selectedGroups[item.field_group],
+  ).length;
+  const allWritableSelected = writableFields.every(
+    (item) => selectedGroups[item.field_group],
+  );
   const waitingOpportunity = Boolean(
     diff?.target_opportunity_id && opportunityQuery.isLoading,
   );
   const canApprove =
-    pending && blockingFields.length === 0 && !waitingOpportunity;
+    pending &&
+    blockingFields.length === 0 &&
+    !waitingOpportunity &&
+    allWritableSelected;
+  const canSubmitEdits =
+    pending &&
+    !waitingOpportunity &&
+    (selectedCount > 0 || tasks.some((task) => task.title.trim()));
 
   return (
     <div className="space-y-6">
@@ -456,7 +504,11 @@ export default function AgentRunReviewPage() {
         </Card>
       ) : null}
 
-      {success ? <Alert tone="success">{success}</Alert> : null}
+      {success ? (
+        <div data-testid="review-success">
+          <Alert tone="success">{success}</Alert>
+        </div>
+      ) : null}
       {error ? <Alert>{error}</Alert> : null}
       {opportunityQuery.error ? (
         <Alert>{opportunityQuery.error.message}</Alert>
@@ -532,9 +584,34 @@ export default function AgentRunReviewPage() {
                           置信度 {Math.round(field.confidence * 100)}%
                         </Badge>
                       </div>
-                      <span className="text-[11px] text-slate-400">
-                        {locatorLabel(field)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {WRITABLE_GROUPS.has(field.field_group) ? (
+                          <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                            <input
+                              type="checkbox"
+                              data-testid={`review-field-${field.field_group}`}
+                              checked={
+                                selectedGroups[field.field_group] ?? false
+                              }
+                              onChange={(event) =>
+                                setSelectedGroups((items) => ({
+                                  ...items,
+                                  [field.field_group]: event.target.checked,
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                            />
+                            采纳此字段
+                          </label>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            仅参考，不写入商机
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-400">
+                          {locatorLabel(field)}
+                        </span>
+                      </div>
                     </div>
                     <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
                       <div className="rounded-lg bg-slate-50 px-3 py-2">
@@ -792,7 +869,12 @@ export default function AgentRunReviewPage() {
                         onClick={() =>
                           setTasks((items) => [
                             ...items,
-                            { title: "", due_at: "", priority: "normal" },
+                            {
+                              title: "",
+                              due_at: "",
+                              priority: "normal",
+                              assignee_id: user?.id ?? "",
+                            },
                           ])
                         }
                       >
@@ -808,71 +890,114 @@ export default function AgentRunReviewPage() {
                         {tasks.map((task, index) => (
                           <li
                             key={index}
-                            className="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-12"
+                            className="rounded-lg border border-slate-200 p-3"
                           >
-                            <Input
-                              className="sm:col-span-5"
-                              value={task.title}
-                              placeholder="任务标题"
-                              onChange={(event) =>
-                                setTasks((items) =>
-                                  items.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, title: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Input
-                              className="sm:col-span-3"
-                              type="datetime-local"
-                              value={task.due_at}
-                              onChange={(event) =>
-                                setTasks((items) =>
-                                  items.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, due_at: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Select
-                              className="sm:col-span-2"
-                              value={task.priority}
-                              onChange={(event) =>
-                                setTasks((items) =>
-                                  items.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? {
-                                          ...item,
-                                          priority: event.target
-                                            .value as TaskPriority,
-                                        }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            >
-                              <option value="low">低</option>
-                              <option value="normal">普通</option>
-                              <option value="high">高</option>
-                            </Select>
-                            <Button
-                              className="sm:col-span-2"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                setTasks((items) =>
-                                  items.filter(
-                                    (_, itemIndex) => itemIndex !== index,
-                                  ),
-                                )
-                              }
-                            >
-                              删除
-                            </Button>
+                            <div className="grid gap-2 sm:grid-cols-12">
+                              <Input
+                                className="sm:col-span-6"
+                                value={task.title}
+                                placeholder="任务标题"
+                                onChange={(event) =>
+                                  setTasks((items) =>
+                                    items.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, title: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Input
+                                className="sm:col-span-3"
+                                type="datetime-local"
+                                value={task.due_at}
+                                onChange={(event) =>
+                                  setTasks((items) =>
+                                    items.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? {
+                                            ...item,
+                                            due_at: event.target.value,
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Select
+                                className="sm:col-span-2"
+                                value={task.priority}
+                                onChange={(event) =>
+                                  setTasks((items) =>
+                                    items.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? {
+                                            ...item,
+                                            priority: event.target
+                                              .value as TaskPriority,
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                <option value="low">低</option>
+                                <option value="normal">普通</option>
+                                <option value="high">高</option>
+                              </Select>
+                              <Button
+                                className="sm:col-span-1"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setTasks((items) =>
+                                    items.filter(
+                                      (_, itemIndex) => itemIndex !== index,
+                                    ),
+                                  )
+                                }
+                              >
+                                删除
+                              </Button>
+                            </div>
+                            <div className="mt-2 flex items-center gap-2">
+                              <span className="text-[11px] text-slate-500">
+                                负责人
+                              </span>
+                              {canAssign ? (
+                                <Select
+                                  aria-label="任务负责人"
+                                  data-testid="task-assignee"
+                                  className="h-8 max-w-xs text-xs"
+                                  value={task.assignee_id}
+                                  onChange={(event) =>
+                                    setTasks((items) =>
+                                      items.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? {
+                                              ...item,
+                                              assignee_id: event.target.value,
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <option value={user?.id ?? ""}>我自己</option>
+                                  {(usersQuery.data ?? [])
+                                    .filter((item) => item.id !== user?.id)
+                                    .map((item) => (
+                                      <option key={item.id} value={item.id}>
+                                        {item.name}
+                                      </option>
+                                    ))}
+                                </Select>
+                              ) : (
+                                <span className="text-xs text-slate-600">
+                                  我自己
+                                </span>
+                              )}
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -889,44 +1014,57 @@ export default function AgentRunReviewPage() {
                 </CardContent>
               </Card>
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => submit("defer")}
-                  loading={mutation.isPending}
-                >
-                  <Clock3 className="h-4 w-4" />
-                  暂缓
-                </Button>
-                <Button
-                  variant="danger"
-                  onClick={() => submit("reject")}
-                  loading={mutation.isPending}
-                >
-                  <CircleSlash className="h-4 w-4" />
-                  拒绝
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => submit("approve_with_edits")}
-                  loading={mutation.isPending}
-                  disabled={waitingOpportunity}
-                >
-                  <ShieldAlert className="h-4 w-4" />
-                  修改后确认
-                </Button>
-                <Button
-                  onClick={() => submit("approve")}
-                  loading={mutation.isPending}
-                  disabled={!canApprove}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  采纳建议
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">
+                  已选择 {selectedCount}/{writableFields.length} 个可写字段；未勾选字段不会写入商机。
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => submit("defer")}
+                    loading={mutation.isPending}
+                  >
+                    <Clock3 className="h-4 w-4" />
+                    暂缓
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={() => submit("reject")}
+                    loading={mutation.isPending}
+                  >
+                    <CircleSlash className="h-4 w-4" />
+                    拒绝
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    data-testid="review-approve-edits"
+                    onClick={() => submit("approve_with_edits")}
+                    loading={mutation.isPending}
+                    disabled={!canSubmitEdits}
+                  >
+                    <ShieldAlert className="h-4 w-4" />
+                    修改后确认
+                  </Button>
+                  <Button
+                    onClick={() => submit("approve")}
+                    loading={mutation.isPending}
+                    disabled={!canApprove}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    采纳建议
+                  </Button>
+                </div>
               </div>
               {!canApprove && blockingFields.length ? (
                 <p className="text-right text-xs text-rose-600">
-                  存在未通过校验的字段，请使用「修改后确认」。
+                  存在未通过校验的字段，请勾选需要修正的字段并使用「修改后确认」。
+                </p>
+              ) : null}
+              {!canApprove &&
+              !blockingFields.length &&
+              writableFields.length > 0 ? (
+                <p className="text-right text-xs text-slate-500">
+                  直接采纳需要勾选全部可写字段；否则请使用「修改后确认」。
                 </p>
               ) : null}
             </>

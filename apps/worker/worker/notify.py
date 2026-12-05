@@ -3,11 +3,11 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import SessionLocal
-from app.models import Notification, OutboxEvent
+from app.models import IdempotencyRecord, Notification, OutboxEvent
 
 MAX_ATTEMPTS = 5
 BACKOFF_BASE_SECONDS = 2
@@ -90,3 +90,16 @@ async def deliver_outbox(ctx, limit: int = 20) -> dict[str, int]:
                     failed += 1
             await db.commit()
     return {"delivered": delivered, "failed": failed, "dead": dead}
+
+
+async def cleanup_idempotency(ctx) -> dict[str, int]:
+    async with SessionLocal() as db:
+        result = await db.execute(
+            delete(IdempotencyRecord).where(
+                IdempotencyRecord.expires_at.is_not(None),
+                IdempotencyRecord.expires_at < func.now(),
+            )
+        )
+        await db.commit()
+        return {"deleted": result.rowcount or 0}
+

@@ -12,6 +12,7 @@ import type {
   DashboardOverview,
   Notification,
   Opportunity,
+  OutboxEvent,
   Task,
   UserSummary,
   Visit,
@@ -195,6 +196,15 @@ export function useNotifications(enabled = true) {
   return useQuery({
     queryKey: ["notifications"],
     queryFn: () => apiFetch<Notification[]>("/notifications?limit=20"),
+    enabled,
+  });
+}
+
+export function useOutboxEvents(status = "dead", enabled = true) {
+  return useQuery({
+    queryKey: ["outbox", status],
+    queryFn: () =>
+      apiFetch<OutboxEvent[]>(`/outbox?status=${status}&limit=100`),
     enabled,
   });
 }

@@ -45,3 +45,8 @@ class ReviewStateError(DomainError):
 class IdempotencyConflictError(DomainError):
     status_code = 409
     code = "idempotency_conflict"
+
+
+class OutboxStateError(DomainError):
+    status_code = 409
+    code = "outbox_state_conflict"

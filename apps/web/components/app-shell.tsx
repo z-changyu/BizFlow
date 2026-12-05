@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   ListChecks,
   LogOut,
+  RefreshCw,
   Users,
   Workflow,
 } from "lucide-react";
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { href: "/opportunities", label: "商机", icon: LayoutGrid, roles: "business" },
   { href: "/tasks", label: "任务", icon: ListChecks, roles: "business" },
   { href: "/notifications", label: "通知", icon: Bell, roles: "business" },
+  { href: "/outbox", label: "投递队列", icon: RefreshCw, roles: "admin" },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -45,7 +47,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  const items = NAV_ITEMS.filter((item) => item.roles === "all" || !isHr);
+  const items = NAV_ITEMS.filter((item) => {
+    if (item.roles === "all") return true;
+    if (item.roles === "admin") return user.role_code === "admin";
+    return !isHr;
+  });
 
   return (
     <div className="min-h-screen bg-slate-50">

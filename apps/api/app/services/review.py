@@ -1,13 +1,15 @@
 """Review service: idempotency, atomic business writes, outbox and audit."""
 
 import uuid
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.runs import get_scoped_agent_run
+from app.core.config import settings
 from app.domain.amount import AmountGroup
 from app.domain.close_date import ExpectedCloseGroup
 from app.domain.errors import (
@@ -34,7 +36,7 @@ from app.schemas.review import (
     ReviewResult,
     ReviewTaskInput,
 )
-from app.security.principal import Principal
+from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.services.access import (
     get_scoped_customer,
@@ -57,6 +59,14 @@ REVIEW_FIELD_NAMES = {
 }
 
 
+@dataclass
+class ReviewPermissions:
+    """Fresh permission scopes read inside the Review transaction."""
+
+    visit: Principal
+    opportunity: Principal
+
+
 class ReviewService:
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -73,9 +83,11 @@ class ReviewService:
         scope = f"{REVIEW_SCOPE_PREFIX}:{run_id}"
         existing = await self._load_record(scope, idempotency_key)
         if existing is not None:
+            await self._recheck_permissions(principal)
             return self._replay(existing, request_hash)
 
-        run = await get_scoped_agent_run(self.db, run_id, principal)
+        permissions = await self._recheck_permissions(principal)
+        run = await get_scoped_agent_run(self.db, run_id, permissions.visit)
         self._check_run(run, payload)
 
         record = IdempotencyRecord(
@@ -84,6 +96,8 @@ class ReviewService:
             request_hash=request_hash,
             status="processing",
             created_by_user_id=principal.user.id,
+            expires_at=datetime.now(UTC)
+            + timedelta(seconds=settings.review_idempotency_ttl_seconds),
         )
         self.db.add(record)
         try:
@@ -95,12 +109,31 @@ class ReviewService:
                 raise
             return self._replay(existing, request_hash)
 
-        result = await self._apply(run, principal, payload, record)
+        result = await self._apply(run, principal, permissions, payload, record)
         record.status = "completed"
         record.response_status_code = 200
         record.response_snapshot = result.model_dump(mode="json")
         await self.db.flush()
         return result
+
+    async def _principal_for(
+        self, user: CurrentUser, key: PermissionKey
+    ) -> Principal:
+        row = await self.db.get(RolePermission, (user.role_id, key.value))
+        if row is None:
+            raise PermissionDeniedError(f"缺少 {key.value} 权限")
+        return Principal(user=user, scope_type=row.scope_type)
+
+    async def _recheck_permissions(
+        self, principal: Principal
+    ) -> ReviewPermissions:
+        visit = await self._principal_for(
+            principal.user, PermissionKey.VISIT_READ
+        )
+        opportunity = await self._principal_for(
+            principal.user, PermissionKey.OPPORTUNITY_WRITE
+        )
+        return ReviewPermissions(visit=visit, opportunity=opportunity)
 
     async def _load_record(
         self, scope: str, idempotency_key: str
@@ -153,6 +186,7 @@ class ReviewService:
         self,
         run: AgentRun,
         principal: Principal,
+        permissions: ReviewPermissions,
         payload: ReviewRequest,
         record: IdempotencyRecord,
     ) -> ReviewResult:
@@ -181,7 +215,7 @@ class ReviewService:
             raise FieldGroupValidationError("没有需要确认的字段或任务")
 
         opportunity, base_version, created = await self._resolve_opportunity(
-            run, principal, payload, changes
+            run, principal, permissions, payload, changes
         )
         if changes.is_empty():
             if opportunity.version != base_version:
@@ -192,7 +226,7 @@ class ReviewService:
                 opportunity_id=opportunity.id,
                 base_version=base_version,
                 changes=changes,
-                principal=principal,
+                principal=permissions.opportunity,
                 source_type="agent",
                 source_visit_id=run.visit_id,
                 agent_run_id=run.id,
@@ -322,10 +356,13 @@ class ReviewService:
         self,
         run: AgentRun,
         principal: Principal,
+        permissions: ReviewPermissions,
         payload: ReviewRequest,
         changes: OpportunityChanges,
     ) -> tuple[Opportunity, int, bool]:
-        visit = await get_scoped_visit(self.db, run.visit_id, principal)
+        visit = await get_scoped_visit(
+            self.db, run.visit_id, permissions.visit
+        )
         target_id = (run.diff_snapshot or {}).get("target_opportunity_id")
         if target_id:
             if payload.opportunity_id is not None and str(payload.opportunity_id) != str(
@@ -333,7 +370,7 @@ class ReviewService:
             ):
                 raise ReviewStateError("不能更换 Agent 建议指向的商机")
             opportunity = await get_scoped_opportunity(
-                self.db, uuid.UUID(str(target_id)), principal
+                self.db, uuid.UUID(str(target_id)), permissions.opportunity
             )
             self._check_customer(opportunity, visit.customer_id)
             if payload.base_opportunity_version is None:
@@ -342,14 +379,16 @@ class ReviewService:
 
         if payload.opportunity_id is not None:
             opportunity = await get_scoped_opportunity(
-                self.db, payload.opportunity_id, principal
+                self.db, payload.opportunity_id, permissions.opportunity
             )
             self._check_customer(opportunity, visit.customer_id)
             if payload.base_opportunity_version is None:
                 raise FieldGroupValidationError("缺少 base_opportunity_version")
             return opportunity, payload.base_opportunity_version, False
 
-        customer = await get_scoped_customer(self.db, visit.customer_id, principal)
+        customer = await get_scoped_customer(
+            self.db, visit.customer_id, permissions.visit
+        )
         name = (
             changes.name
             or (run.output_snapshot or {}).get("opportunity_name")
@@ -396,6 +435,10 @@ class ReviewService:
         opportunity: Opportunity,
         tasks: list[ReviewTaskInput],
     ) -> list[uuid.UUID]:
+        if tasks:
+            await self._principal_for(
+                principal.user, PermissionKey.TASK_WRITE
+            )
         task_ids: list[uuid.UUID] = []
         for index, task in enumerate(tasks):
             assignee_id = task.assignee_id or principal.user.id

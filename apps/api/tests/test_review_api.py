@@ -7,6 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.errors import PermissionDeniedError
 from app.models import (
     AuditLog,
     FollowupTask,
@@ -16,8 +17,12 @@ from app.models import (
     OpportunityHistory,
     OpportunityStageEvent,
     OutboxEvent,
+    RolePermission,
     Team,
 )
+from app.schemas.review import ReviewRequest
+from app.security.rbac import PermissionKey
+from app.services.review import ReviewService
 from tests.helpers import auth_headers, create_user, login
 from tests.test_agent_workflow import (
     _base_extraction,
@@ -43,6 +48,15 @@ def _no_notify_enqueue(monkeypatch):
 
 async def _count(db: AsyncSession, model) -> int:
     return await db.scalar(select(func.count()).select_from(model)) or 0
+
+
+async def _remove_permission(
+    db: AsyncSession, role_id, key: PermissionKey
+) -> None:
+    row = await db.get(RolePermission, (role_id, key.value))
+    assert row is not None
+    await db.delete(row)
+    await db.flush()
 
 
 async def test_approve_is_idempotent_and_writes_everything(
@@ -292,6 +306,56 @@ async def test_approve_with_edits_uses_edited_groups_and_tasks(
     assert task.priority == "high"
 
 
+async def test_approve_with_edits_rejects_invalid_groups(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    run, _ = await _run(db_session, env, _base_extraction(env))
+    headers = _review_headers(await login(client, env["user"].email))
+    headers["Idempotency-Key"] = "review-invalid-amount"
+
+    amount = await client.post(
+        f"/api/agent-runs/{run.id}/review",
+        json={
+            "decision": "approve_with_edits",
+            "base_opportunity_version": 1,
+            "changes": {
+                "amount_group": {
+                    "mode": "single",
+                    "value": "800000",
+                    "currency": None,
+                    "is_estimate": True,
+                }
+            },
+        },
+        headers=headers,
+    )
+    assert amount.status_code == 422
+    assert amount.json()["error"]["code"] == "validation_failed"
+
+    headers["Idempotency-Key"] = "review-invalid-close"
+    close = await client.post(
+        f"/api/agent-runs/{run.id}/review",
+        json={
+            "decision": "approve_with_edits",
+            "base_opportunity_version": 1,
+            "changes": {
+                "expected_close_group": {
+                    "precision": "month",
+                    "start": "2027-01-01",
+                }
+            },
+        },
+        headers=headers,
+    )
+    assert close.status_code == 422
+    assert close.json()["error"]["code"] == "validation_failed"
+
+    assert await _count(db_session, IdempotencyRecord) == 0
+    assert await _count(db_session, OpportunityHistory) == 0
+    assert await _count(db_session, OutboxEvent) == 0
+
+
 async def test_reject_and_defer_do_not_touch_business_tables(
     client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
 ) -> None:
@@ -418,6 +482,84 @@ async def test_review_rejects_task_assignment_without_permission(
     assert await _count(db_session, OpportunityHistory) == 0
     assert await _count(db_session, OutboxEvent) == 0
     assert await _count(db_session, IdempotencyRecord) == 0
+
+
+async def test_review_rechecks_visit_read_permission(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    run, _ = await _run(db_session, env, _base_extraction(env))
+    await _remove_permission(
+        db_session, env["user"].role_id, PermissionKey.VISIT_READ
+    )
+    headers = _review_headers(await login(client, env["user"].email))
+    headers["Idempotency-Key"] = "review-no-visit-read"
+
+    response = await client.post(
+        f"/api/agent-runs/{run.id}/review",
+        json={"decision": "approve", "base_opportunity_version": 1},
+        headers=headers,
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
+    assert await _count(db_session, IdempotencyRecord) == 0
+    assert await _count(db_session, OpportunityHistory) == 0
+    assert await _count(db_session, OutboxEvent) == 0
+
+
+async def test_review_rechecks_task_write_permission_and_rolls_back(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    run, _ = await _run(db_session, env, _base_extraction(env))
+    opportunity_id = env["opportunity"].id
+    await _remove_permission(
+        db_session, env["user"].role_id, PermissionKey.TASK_WRITE
+    )
+    headers = _review_headers(await login(client, env["user"].email))
+    headers["Idempotency-Key"] = "review-no-task-write"
+
+    response = await client.post(
+        f"/api/agent-runs/{run.id}/review",
+        json={"decision": "approve", "base_opportunity_version": 1},
+        headers=headers,
+    )
+    assert response.status_code == 403
+    assert await _count(db_session, IdempotencyRecord) == 0
+    assert await _count(db_session, OpportunityHistory) == 0
+    assert await _count(db_session, OpportunityStageEvent) == 0
+    assert await _count(db_session, OpportunityFieldProvenance) == 0
+    assert await _count(db_session, FollowupTask) == 0
+    assert await _count(db_session, OutboxEvent) == 0
+
+    opportunity = await db_session.get(Opportunity, opportunity_id)
+    await db_session.refresh(opportunity)
+    assert opportunity.version == 1
+
+
+async def test_review_service_rechecks_opportunity_write(
+    db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_agent_env(db_session, org)
+    run, _ = await _run(db_session, env, _base_extraction(env))
+    await _remove_permission(
+        db_session, env["user"].role_id, PermissionKey.OPPORTUNITY_WRITE
+    )
+    payload = ReviewRequest(
+        decision="approve", base_opportunity_version=1
+    )
+
+    with pytest.raises(PermissionDeniedError):
+        await ReviewService(db_session).review(
+            run_id=run.id,
+            principal=env["principal"],
+            idempotency_key="review-service-no-opp-write",
+            request_hash="test-hash",
+            payload=payload,
+        )
+
+    assert await _count(db_session, IdempotencyRecord) == 0
+    assert await _count(db_session, OpportunityHistory) == 0
 
 
 async def test_notifications_can_be_read_and_marked(

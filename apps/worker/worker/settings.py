@@ -15,7 +15,7 @@ from arq.connections import RedisSettings
 from app.core.config import settings
 from worker.agent import run_agent
 from worker.jobs import agent_ping, notify_ping, parse_ping
-from worker.notify import deliver_outbox
+from worker.notify import cleanup_idempotency, deliver_outbox
 from worker.parse import parse_attachment
 
 REDIS = RedisSettings.from_dsn(settings.redis_url)
@@ -52,9 +52,10 @@ class AgentWorkerSettings:
 
 
 class NotifyWorkerSettings:
-    functions = [notify_ping, deliver_outbox]
+    functions = [notify_ping, deliver_outbox, cleanup_idempotency]
     cron_jobs = [
-        cron(deliver_outbox, minute=set(range(60)), run_at_startup=True)
+        cron(deliver_outbox, minute=set(range(60)), run_at_startup=True),
+        cron(cleanup_idempotency, hour=3, minute=0),
     ]
     queue_name = settings.arq_notify_queue
     max_jobs = settings.notify_max_jobs

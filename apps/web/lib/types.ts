@@ -299,3 +299,20 @@ export interface Notification {
   read_at: string | null;
   created_at: string;
 }
+
+export type OutboxStatus = "pending" | "delivering" | "delivered" | "dead";
+
+export interface OutboxEvent {
+  id: string;
+  event_type: string;
+  aggregate_type: string;
+  aggregate_id: string | null;
+  payload: Record<string, unknown>;
+  dedupe_key: string;
+  status: OutboxStatus;
+  attempts: number;
+  next_attempt_at: string;
+  last_error: string | null;
+  created_at: string;
+  delivered_at: string | null;
+}

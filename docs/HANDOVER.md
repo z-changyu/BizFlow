@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker、AI Diff 审阅页和 LLM token/费用记录全部落地。后端 **136 个测试通过**，前端 11 个路由构建成功。真实火山方舟 `deepseek-v4-1-flash-261017` 已验证：单次 AgentRun 2960 输入 / 1112 输出 tokens，费用 ¥0.0148（2/8 元每百万高峰价）。**下一步 P5 看板、Fixture 与量化评测。**
+P4 已完成：Review API、全局幂等、事务内权限重检、单事务业务写入、Outbox、notify-worker、AI Diff 逐字段审阅、任务负责人、dead-letter 重试和 LLM token/费用记录全部落地。后端 **145 个测试通过**，前端 12 个路由构建成功，并完成真实浏览器审阅闭环。真实火山方舟 `deepseek-v4-1-flash-261017` 已验证：单次 AgentRun 2960 输入 / 1112 输出 tokens，费用 ¥0.0148（2/8 元每百万高峰价）。**下一步 P5 看板、Fixture 与量化评测。**
 
 ---
 
@@ -156,14 +156,18 @@ LLM_COST_CURRENCY=CNY
 |---|---|---|
 | Review API | `tests/test_review_api.py` | approve / approve_with_edits / reject / defer、新建商机、任务分配权限 |
 | 全局幂等 | `test_approve_is_idempotent_and_writes_everything` | 同 key 同 hash 重放不重复写入；不同 hash 409；失败回滚后同 key 可重试 |
-| 单事务写入 | 同一测试 | 商机、history、stage event、provenance、tasks、outbox、audit 一次提交 |
-| 字段组校验 | `test_approve_blocks_fields_with_validation_errors` | 币种/锚点/证据错误阻断直接采纳，只能修改后确认 |
-| Outbox | `tests/test_outbox_worker.py` | 成功投递一次、重复消费去重、失败指数退避后 dead-letter |
+| 真并发幂等 | `tests/test_review_concurrency.py` | 两个独立连接同时提交同 key，只写一次，另一个返回 replay |
+| 事务内权限重检 | `test_review_rechecks_*` | VISIT_READ / OPPORTUNITY_WRITE / TASK_WRITE 撤销后 403，且整体回滚 |
+| 单事务写入 | `test_approve_is_idempotent_and_writes_everything` | 商机、history、stage event、provenance、tasks、outbox、audit 一次提交 |
+| 字段组校验 | `test_approve_blocks_fields_with_validation_errors`、`test_approve_with_edits_rejects_invalid_groups` | 币种/锚点/证据错误阻断；修改后确认的非法金额/日期组 422 |
+| 逐字段确认 | 浏览器验收 | 只勾选阶段，金额/时间不勾选则不写入 |
+| 任务负责人 | 浏览器验收 + `test_review_rejects_task_assignment_without_permission` | 经理可分配给下属；无 TASK_ASSIGN 返回 403 |
+| Outbox | `tests/test_outbox_worker.py`、`tests/test_outbox_api.py` | 成功投递一次、重复消费去重、失败退避、dead-letter 重试 |
 | 通知 | `tests/test_review_api.py` | 列表、未读数、标记已读、跨用户隔离 |
-| Token/费用 | `tests/test_agent_workflow.py` | 按 Run 累计输入/输出 token；按配置单价计算费用；失败与重试也记录 |
-| 前端 | `pnpm --filter web build` | 11 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications` |
-| 迁移 | `0006_review_outbox` + `0007_agent_usage` + `alembic check` | idempotency_records / outbox_events / notifications / agent_runs 费用列，无 drift |
-| 全量测试 | `pytest -q` | **136 passed** |
+| Token/费用 | `tests/test_agent_workflow.py`、`test_agent_run_api_returns_usage_and_cost` | 按 Run 累计 token；按单价计算费用；API 返回 usage/cost |
+| 前端 | `pnpm --filter web build` | 12 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
+| 迁移 | `0006` + `0007` + `0008` + `alembic check` | 幂等/Outbox/通知/费用/幂等 TTL，无 drift |
+| 全量测试 | `pytest -q` | **145 passed** |
 
 ### 4.6 迁移链
 
@@ -175,6 +179,7 @@ LLM_COST_CURRENCY=CNY
 0005  agent_runs / agent_events / extraction_evidences
 0006  idempotency_records / outbox_events / notifications
 0007  agent_runs.llm_usage / llm_cost / llm_cost_currency
+0008  idempotency_records.expires_at + 索引
 ```
 
 ### 4.7 演示账号
@@ -205,7 +210,7 @@ bizflow/
 │   │   ├── api/
 │   │   │   ├── deps.py              get_current_user / require_csrf / require_permission
 │   │   │   └── routes/              auth, customers, contacts, visits, opportunities,
-│   │   │                            tasks, users, dashboard, health, agent_runs, notifications
+│   │   │                            tasks, users, dashboard, health, agent_runs, notifications, outbox
 │   │   ├── agent/                   context、prompts、schemas、diff、graph、runner、runs
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
@@ -213,13 +218,13 @@ bizflow/
 │   │   ├── llm/                     base、openai_compatible、fake、factory、pricing
 │   │   ├── models/                  identity、crm、opportunity、attachment、agent、review、audit
 │   │   ├── parsers/                 base、text、docx、pdf、image、ocr
-│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent、review、notification
+│   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent、review、notification、outbox
 │   │   ├── scripts/seed.py          幂等演示数据
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox
-│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007
-│   └── tests/                       136 个测试
-├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox 已接入
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008
+│   └── tests/                       145 个测试
+├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox / cleanup_idempotency
 ├── apps/web/
 │   ├── app/
 │   │   ├── login/                   登录页
@@ -227,7 +232,9 @@ bizflow/
 │   │   │   ├── workbench/           销售/经理工作台 + HR 聚合视图
 │   │   │   ├── customers/           列表 + [id] 详情
 │   │   │   ├── visits/              拜访列表 + [id] 附件/解析/AI 分析
-│   │   │   ├── agent-runs/[id]/     AI Diff 审阅
+│   │   │   ├── agent-runs/[id]/     AI Diff 逐字段审阅
+│   │   │   ├── notifications/       站内通知
+│   │   │   ├── outbox/              管理员投递队列与 dead-letter 重试
 │   │   │   ├── opportunities/       五阶段 Kanban
 │   │   │   ├── tasks/               任务列表 + 新建/编辑
 │   │   │   └── notifications/       站内通知
@@ -275,7 +282,7 @@ bizflow/
 ## 7. 尚未落实的设计债
 
 1. **P3 已落实“未校验建议不落 business 表”**：金额组 CHECK 要求 single 模式币种非空，所以“预算 80 万但没说币种”只停留在 `diff_snapshot` 等人工确认；`tests/test_agent_workflow.py` 对四张业务表做了行数断言。
-2. **P4 幂等已捕获 PostgreSQL 23505**：并发同 key 请求由唯一约束串行化，捕获 `IntegrityError` 后重查 `response_snapshot`；当前测试覆盖顺序重放，尚未用两个独立连接做真并发测试。
+2. **P4 幂等已捕获 PostgreSQL 23505**：`tests/test_review_concurrency.py` 用两个独立连接同时提交同 key，验证只写一次、另一个返回 replay。
 3. **HR 明细视图存在产品矛盾**：V1.3 允许 HR 看商机编号/负责人/阶段但禁止客户名称，这样的明细没有业务意义。需要二选一（纯聚合，或允许客户名但禁联系人/金额/原文）。P1 选择了纯聚合。
 4. **评测缺“覆盖率下限”**：只有准确率阈值时，全部输出 `unknown` 也能达标。需要补非 unknown 字段覆盖率 ≥ 60–70%。
 5. **`opportunity_history` 用 JSONB 快照后不可按字段 SQL 查询**：按字段统计要在应用层展开，或补冗余标量列。
@@ -283,13 +290,13 @@ bizflow/
 7. **软删拜访的附件**：P2 已确认不物理删除附件和解析文本；附件查询通过 visit 的 `deleted_at` 过滤，磁盘文件保留。后续需要补附件清理/归档策略。
 8. **前端分页**：当前列表统一 `limit=200`，数据量大后需要分页或虚拟滚动。
 9. **`packages/contracts` 仍为空**：前后端类型靠手写，接口变动时容易漂移，后续可接 OpenAPI → TypeScript 生成。
-10. **Agent 事件逐条 commit**：`graph.py` 每个节点 `_emit` 都提交；后续节点失败时已提交事件无法随 `rollback` 撤销。P4 前应改为单事务事件表或补偿事件。
+10. **Agent 事件逐条 commit**：`graph.py` 每个节点 `_emit` 都提交；后续节点失败时已提交事件无法随 `rollback` 撤销。后续应改为单事务事件表或补偿事件。
 11. **SSE 每秒轮询 DB**：`/agent-runs/{id}/events` 未实现 `Last-Event-ID` 补拉，断线重连可能重复或漏事件。
 12. **analyze 入队失败静默**：`enqueue_agent_run` 返回 `False` 时接口仍返回 201，run 会停在 `queued`；需要失败状态或 503。
 13. **`load_principal` 重建权限**：使用用户当前角色与 `VISIT_READ` 权限，未使用 `scope_snapshot`；角色变更会影响历史 run 的权限判断。
 14. **`image_bbox` locator 未实现**：DB CHECK 允许，但解析器没有保存 OCR 框；DOCX 内嵌图片仍只提示不 OCR。
-15. **`idempotency_records` 无过期清理**：会随 Review 请求长期增长；需要 TTL、归档或按 scope 清理策略。
-16. **通知只有站内信**：notify-worker 只写 `notifications`，没有邮件/IM 推送；失败重试到 dead-letter 后需要人工排查入口。
+15. **`idempotency_records` 已加 TTL**：`expires_at` + notify-worker 每日 03:00 清理；仍缺少按 scope 的归档策略。
+16. **通知只有站内信**：notify-worker 只写 `notifications`，没有邮件/IM 推送；dead-letter 已有管理员重试页，但没有告警。
 17. **Outbox 即时性依赖入队**：Review 提交后会尝试 enqueue notify 任务；Redis 不可用时只能等每分钟 cron，延迟最高约 1 分钟。
 18. **已处理的 AgentRun 不能重新打开**：拒绝/暂缓后只能重新发起分析；需要补“撤销审阅”或新 Run 关联策略。
 19. **费用单价需手工配置**：代码不内置火山方舟价格；未配置两项单价时只记录 token，不计算金额。
@@ -302,16 +309,18 @@ bizflow/
 
 ### P4 已完成
 
-目标已达成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker 和 AI Diff 审阅页均已落地。
+目标已达成：Review API、全局幂等、事务内权限重检、单事务业务写入、Outbox、notify-worker、AI Diff 逐字段审阅和 dead-letter 重试均已落地。
 
 - Review API：`POST /api/agent-runs/{id}/review`，支持 `approve` / `approve_with_edits` / `reject` / `defer`；必须带 `Idempotency-Key`。
-- 幂等：`idempotency_records` UNIQUE(scope, key) + `request_hash`；同 key 同 hash 重放原 `response_snapshot`，不同 hash 409；`IntegrityError` 捕获后重查。
-- 事务：权限重检、`opportunity.version` 乐观锁、商机更新、history、stage event、provenance、tasks、outbox、audit、AgentRun.review_status 在同一事务提交。
+- 幂等：`idempotency_records` UNIQUE(scope, key) + `request_hash`；同 key 同 hash 重放原 `response_snapshot`，不同 hash 409；真并发由两个独立连接测试验证。
+- 权限：路由依赖之外，`ReviewService` 在事务内重新读取 `VISIT_READ` / `OPPORTUNITY_WRITE` / `TASK_WRITE` 及最新 scope；撤销后 403 且整体回滚。
+- 事务：`opportunity.version` 乐观锁、商机更新、history、stage event、provenance、tasks、outbox、audit、AgentRun.review_status 在同一事务提交。
 - 字段组：金额 single/range/unknown 与日期 start/end/precision/anchor 整组校验；直接采纳遇到校验错误返回 422，必须修改后确认。
+- 逐字段：前端可勾选“采纳此字段”，未勾选字段不写入商机；任务可选择负责人。
 - 证据：provenance 写入 `source_attachment_id`、`evidence_id`、原文、单位与锚点。
-- Outbox：Review 只写 `outbox_events`；notify-worker 消费后写 `notifications`，失败指数退避，5 次后 dead-letter。
+- Outbox：Review 只写 `outbox_events`；notify-worker 消费后写 `notifications`，失败指数退避，5 次后 dead-letter；管理员可在 `/outbox` 重试。
 - 成本：Provider 解析 `usage`，按 Run 累计 prompt/completion/cached token 与调用次数；配置每百万 token 单价后写入 `llm_cost` / `llm_cost_currency`。
-- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可编辑后确认，并显示 token 与预估费用；`/notifications` 查看站内通知。
+- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可逐字段确认、编辑、分配任务，并显示 token 与预估费用；`/notifications` 和 `/outbox` 已接入。
 
 ### 下一步：P5 经营看板、Fixture 与量化评测
 
@@ -433,6 +442,9 @@ Windows 侧可直接访问 `http://localhost:8000` 和 `http://localhost:3000`�
 19. **Review 事务内不能调用外部服务**：通知只写 Outbox；notify-worker 失败不会回滚商机更新。
 20. **`Idempotency-Key` 由客户端生成**：前端按请求 payload 绑定 key；同 payload 重试复用 key，payload 变化自动换新 key。
 21. **Review 失败要整体回滚**：包括 `idempotency_records`；否则同 key 会被“处理中”卡住。`test_version_conflict_rolls_back_and_allows_retry` 覆盖了这条。
+22. **路由权限依赖不等于事务内权限**：ReviewService 会重新读取 `VISIT_READ` / `OPPORTUNITY_WRITE` / `TASK_WRITE` 的最新 scope；只靠 `Depends` 会在权限撤销后留下竞态。
+23. **真并发幂等测试不能用单事务 fixture**：必须用 `db_engine` 开两个独立 `AsyncSession` 并真实 commit；`tests/test_review_concurrency.py` 是范例。
+24. **浏览器验收用本机 Chrome**：`npx playwright install chromium` 被网络阻断时，用 `chromium.launch({ channel: "chrome" })`；关键控件加 `data-testid`，避免 PowerShell 管道破坏中文选择器。
 
 ---
 
@@ -445,8 +457,8 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **136 passed**
-3. `cd ~/projects/bizflow && pnpm --filter web build` → 11 个路由构建成功
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **145 passed**
+3. `cd ~/projects/bizflow && pnpm --filter web build` → 12 个路由构建成功
 4. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
 6. 从第 8 节 P5 任务清单第 1 项开始

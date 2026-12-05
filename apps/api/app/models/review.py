@@ -27,6 +27,7 @@ class IdempotencyRecord(Base):
             name="ck_idempotency_records_status",
         ),
         sa.Index("ix_idempotency_records_created", "created_at"),
+        sa.Index("ix_idempotency_records_expires", "expires_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -46,6 +47,7 @@ class IdempotencyRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
     )
+    expires_at: Mapped[datetime | None] = mapped_column(sa.TIMESTAMP(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         sa.TIMESTAMP(timezone=True),
         nullable=False,
