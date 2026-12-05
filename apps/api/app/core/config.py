@@ -1,0 +1,81 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+ENV_FILE = REPO_ROOT / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(ENV_FILE, ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "local"
+    app_mode: str = "LIVE"
+    app_base_url: str = "http://localhost:3000"
+    api_base_url: str = "http://localhost:8000"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+asyncpg://bizflow:bizflow_dev_pw@127.0.0.1:5432/bizflow"
+    redis_url: str = "redis://127.0.0.1:6379/0"
+
+    session_cookie_name: str = "bizflow_session"
+    session_secret: str = "change-me-session-secret"
+    session_cookie_secure: bool = False
+    session_cookie_samesite: str = "lax"
+    session_ttl_seconds: int = 604800
+    csrf_secret: str = "change-me-csrf-secret"
+    csrf_header_name: str = "X-CSRF-Token"
+
+    llm_provider: str = "openai_compatible"
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_supports_json_schema: bool = True
+    llm_supports_tool_calling: bool = True
+    llm_max_retries: int = 2
+    llm_timeout_seconds: int = 120
+
+    arq_parse_queue: str = "parse"
+    arq_agent_queue: str = "agent"
+    arq_notify_queue: str = "notify"
+    parse_max_jobs: int = 1
+    agent_max_jobs: int = 2
+    notify_max_jobs: int = 5
+
+    upload_max_bytes: int = 26214400
+    upload_max_files_per_visit: int = 10
+    pdf_max_pages: int = 80
+    pdf_text_min_chars_per_page: int = 40
+    ocr_page_timeout_seconds: int = 60
+    ocr_model_dir: str = "./models/rapidocr"
+    object_storage_mode: str = "local"
+    object_storage_root: str = "./uploads"
+
+    extraction_confidence_threshold_default: float = 0.80
+    extraction_confidence_threshold_customer: float = 0.90
+    extraction_confidence_threshold_amount: float = 0.90
+    extraction_confidence_threshold_date: float = 0.85
+    extraction_confidence_threshold_stage: float = 0.85
+    confidence_policy_version: str = "v1"
+    extraction_auto_approve_enabled: bool = False
+
+    fixture_dir: str = "./fixtures"
+    fixture_default_id: str = "visit_basic_v1"
+    demo_database_reset_enabled: bool = True
+
+    @property
+    def is_fixture_mode(self) -> bool:
+        return self.app_mode.upper() == "FIXTURE"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
