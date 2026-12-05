@@ -3,7 +3,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import auth, contacts, customers, health, opportunities, tasks, visits
+from app.api.routes import (
+    auth,
+    contacts,
+    customers,
+    dashboard,
+    health,
+    opportunities,
+    tasks,
+    users,
+    visits,
+)
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -29,9 +39,11 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api")
     app.include_router(contacts.router, prefix="/api")
     app.include_router(customers.router, prefix="/api")
+    app.include_router(dashboard.router, prefix="/api")
     app.include_router(health.router, prefix="/api")
     app.include_router(opportunities.router, prefix="/api")
     app.include_router(tasks.router, prefix="/api")
+    app.include_router(users.router, prefix="/api")
     app.include_router(visits.router, prefix="/api")
     register_exception_handlers(app)
     return app

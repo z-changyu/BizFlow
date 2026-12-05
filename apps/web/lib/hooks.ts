@@ -1,0 +1,129 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import type {
+  Contact,
+  Customer,
+  DashboardOverview,
+  Opportunity,
+  Task,
+  UserSummary,
+  Visit,
+} from "@/lib/types";
+
+function qs(params: Record<string, string | number | boolean | undefined>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  return search.toString();
+}
+
+export function useCustomers(params: { q?: string; status?: string } = {}) {
+  return useQuery({
+    queryKey: ["customers", params],
+    queryFn: () =>
+      apiFetch<Customer[]>(`/customers?${qs({ limit: 200, ...params })}`),
+  });
+}
+
+export function useCustomerMap() {
+  const query = useCustomers();
+  const map = new Map<string, Customer>();
+  for (const customer of query.data ?? []) {
+    map.set(customer.id, customer);
+  }
+  return { ...query, map };
+}
+
+export function useContacts(customerId?: string) {
+  return useQuery({
+    queryKey: ["contacts", customerId ?? "all"],
+    queryFn: () =>
+      apiFetch<Contact[]>(
+        `/contacts?${qs({ limit: 200, customer_id: customerId })}`,
+      ),
+  });
+}
+
+export function useVisits(
+  params: { customer_id?: string; status?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["visits", params],
+    queryFn: () =>
+      apiFetch<Visit[]>(`/visits?${qs({ limit: 200, ...params })}`),
+  });
+}
+
+export function useOpportunities(
+  params: {
+    customer_id?: string;
+    stage_code?: string;
+    status?: string;
+    q?: string;
+  } = {},
+) {
+  return useQuery({
+    queryKey: ["opportunities", params],
+    queryFn: () =>
+      apiFetch<Opportunity[]>(
+        `/opportunities?${qs({ limit: 200, ...params })}`,
+      ),
+  });
+}
+
+export function useOpportunityMap() {
+  const query = useOpportunities();
+  const map = new Map<string, Opportunity>();
+  for (const opportunity of query.data ?? []) {
+    map.set(opportunity.id, opportunity);
+  }
+  return { ...query, map };
+}
+
+export function useTasks(
+  params: {
+    status?: string;
+    assignee_id?: string;
+    opportunity_id?: string;
+    overdue?: boolean;
+  } = {},
+) {
+  return useQuery({
+    queryKey: ["tasks", params],
+    queryFn: () =>
+      apiFetch<Task[]>(`/tasks?${qs({ limit: 200, ...params })}`),
+  });
+}
+
+export function useUsers(enabled = true) {
+  return useQuery({
+    queryKey: ["users"],
+    queryFn: () => apiFetch<UserSummary[]>("/users?limit=200"),
+    enabled,
+  });
+}
+
+export function useUserMap(enabled = true) {
+  const { user } = useAuth();
+  const query = useUsers(enabled);
+  const map = new Map<string, string>();
+  if (user) map.set(user.id, user.name);
+  for (const item of query.data ?? []) {
+    map.set(item.id, item.name);
+  }
+  return map;
+}
+
+export function useDashboardOverview() {
+  return useQuery({
+    queryKey: ["dashboard", "overview"],
+    queryFn: () => apiFetch<DashboardOverview>("/dashboard/overview"),
+  });
+}
