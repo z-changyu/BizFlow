@@ -1,7 +1,4 @@
-"""Shared FastAPI dependencies for authentication and CSRF."""
-
-import uuid
-from dataclasses import dataclass
+"""Shared FastAPI dependencies for authentication, permissions and CSRF."""
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import func, select
@@ -9,20 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_session
-from app.models import Role, User, UserSession
+from app.models import Role, RolePermission, User, UserSession
 from app.security.csrf import origin_allowed, verify_csrf_token
+from app.security.principal import CurrentUser, Principal
+from app.security.rbac import PermissionKey
 from app.security.sessions import hash_session_token
-
-
-@dataclass(frozen=True)
-class CurrentUser:
-    id: uuid.UUID
-    email: str
-    name: str
-    role_code: str
-    team_id: uuid.UUID | None
-    session_id: uuid.UUID
-    session_token: str
 
 
 def _unauthorized() -> HTTPException:
@@ -56,6 +44,7 @@ async def get_current_user(
         id=user.id,
         email=user.email,
         name=user.name,
+        role_id=role.id,
         role_code=role.role_code,
         team_id=user.team_id,
         session_id=user_session.id,
@@ -73,3 +62,18 @@ async def require_csrf(
     ):
         raise HTTPException(status_code=403, detail="CSRF 校验失败")
     return current
+
+
+def require_permission(permission: PermissionKey | str):
+    key = str(permission)
+
+    async def dependency(
+        current: CurrentUser = Depends(get_current_user),
+        db: AsyncSession = Depends(get_session),
+    ) -> Principal:
+        row = await db.get(RolePermission, (current.role_id, key))
+        if row is None:
+            raise HTTPException(status_code=403, detail="没有执行该操作的权限")
+        return Principal(user=current, scope_type=row.scope_type)
+
+    return dependency

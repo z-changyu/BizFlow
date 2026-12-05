@@ -1,63 +1,13 @@
-import uuid
 from datetime import UTC, datetime, timedelta
 
-from httpx import AsyncClient, Response
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import AuditLog, Role, User, UserSession
-from app.security.passwords import hash_password
+from app.models import AuditLog
 from app.security.sessions import hash_session_token
-
-ORIGIN = {"Origin": "http://localhost:3000"}
-
-
-async def create_role(db: AsyncSession, code: str = "sales") -> Role:
-    role = (await db.execute(select(Role).where(Role.role_code == code))).scalar_one_or_none()
-    if role is None:
-        role = Role(role_code=code, name=code)
-        db.add(role)
-        await db.flush()
-    return role
-
-
-async def create_user(
-    db: AsyncSession,
-    *,
-    email: str = "sales@example.com",
-    password: str = "Secret123!",
-    role_code: str = "sales",
-    status: str = "active",
-    team_id: uuid.UUID | None = None,
-) -> User:
-    role = await create_role(db, role_code)
-    user = User(
-        email=email,
-        password_hash=hash_password(password),
-        name="Test User",
-        role_id=role.id,
-        team_id=team_id,
-        status=status,
-    )
-    db.add(user)
-    await db.flush()
-    return user
-
-
-async def login(
-    client: AsyncClient, email: str, password: str = "Secret123!"
-) -> Response:
-    return await client.post(
-        "/api/auth/login",
-        json={"email": email, "password": password},
-        headers=ORIGIN,
-    )
-
-
-async def get_session_row(db: AsyncSession, user_id: uuid.UUID) -> UserSession:
-    stmt = select(UserSession).where(UserSession.user_id == user_id)
-    return (await db.execute(stmt)).scalar_one()
+from tests.helpers import ORIGIN, create_user, get_session_row, login
 
 
 async def test_login_sets_cookie_and_stores_hash(client: AsyncClient, db_session: AsyncSession):

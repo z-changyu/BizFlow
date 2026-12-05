@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, get_current_user, require_csrf
+from app.api.deps import get_current_user, require_csrf
 from app.core.config import settings
 from app.db.session import get_session
 from app.models import Role, User
 from app.schemas.auth import AuthResponse, LoginRequest, LogoutResponse, UserOut
 from app.security.csrf import csrf_token_for, origin_allowed
 from app.security.passwords import hash_password, password_needs_rehash, verify_password
+from app.security.principal import CurrentUser
 from app.security.sessions import create_session, revoke_session
 from app.services.audit import write_audit
 

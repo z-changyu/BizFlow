@@ -4,8 +4,9 @@ Run from ``apps/api``::
 
     ../../.venv/bin/python -m app.scripts.seed
 
-Roles, teams and users are created only when missing; rerunning the script is safe.
-Passwords are printed once for newly created users and never overwritten.
+Roles, teams, users, permissions and role scopes are created or updated only when
+needed; rerunning the script is safe. Passwords are printed once for newly created
+users and never overwritten.
 """
 
 import asyncio
@@ -17,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.models import Role, Team, User
+from app.models import Customer, Permission, Role, RolePermission, Team, User
 from app.security.passwords import hash_password
+from app.security.rbac import PERMISSION_DESCRIPTIONS, ROLE_PERMISSIONS
 
 ROLES = {
     "sales": "商务人员",
@@ -49,6 +51,20 @@ USERS = (
     SeedUser("sales@bizflow.dev", "李销售", "sales", "华东组", "Sales123!"),
     SeedUser("sales2@bizflow.dev", "赵销售", "sales", "华北组", "Sales123!"),
     SeedUser("hr@bizflow.dev", "陈运营", "hr_ops", "销售部", "Hr123!"),
+)
+
+
+@dataclass(frozen=True)
+class SeedCustomer:
+    name: str
+    owner_email: str
+    team_name: str
+
+
+CUSTOMERS = (
+    SeedCustomer("华东制造", "sales@bizflow.dev", "华东组"),
+    SeedCustomer("华北能源", "sales2@bizflow.dev", "华北组"),
+    SeedCustomer("总部客户", "manager@bizflow.dev", "销售部"),
 )
 
 
@@ -97,6 +113,59 @@ async def get_or_create_user(
     return user, True
 
 
+async def get_or_create_customer(
+    db: AsyncSession, spec: SeedCustomer, owner: User, team: Team
+) -> tuple[Customer, bool]:
+    customer = (
+        await db.execute(
+            select(Customer).where(
+                Customer.name == spec.name,
+                Customer.owner_user_id == owner.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if customer is not None:
+        return customer, False
+    customer = Customer(
+        name=spec.name,
+        owner_user_id=owner.id,
+        team_id=team.id,
+        status="active",
+        version=1,
+    )
+    db.add(customer)
+    await db.flush()
+    return customer, True
+
+
+async def get_or_create_permission(
+    db: AsyncSession, key: str, description: str
+) -> tuple[Permission, bool]:
+    permission = (
+        await db.execute(select(Permission).where(Permission.permission_key == key))
+    ).scalar_one_or_none()
+    if permission is not None:
+        return permission, False
+    permission = Permission(permission_key=key, description=description)
+    db.add(permission)
+    await db.flush()
+    return permission, True
+
+
+async def upsert_role_permission(
+    db: AsyncSession, role: Role, key: str, scope: str
+) -> str:
+    row = await db.get(RolePermission, (role.id, key))
+    if row is None:
+        db.add(RolePermission(role_id=role.id, permission_key=key, scope_type=scope))
+        await db.flush()
+        return "created"
+    if row.scope_type != scope:
+        row.scope_type = scope
+        return "updated"
+    return "unchanged"
+
+
 async def seed() -> int:
     if settings.app_env == "production":
         print("refusing to seed a production database; set APP_ENV=local", file=sys.stderr)
@@ -126,6 +195,40 @@ async def seed() -> int:
                 print("created", "user", spec.email, "password", spec.password)
             else:
                 print("exists ", "user", spec.email)
+
+        for spec in CUSTOMERS:
+            owner = users[spec.owner_email]
+            team = teams[spec.team_name]
+            _, created = await get_or_create_customer(db, spec, owner, team)
+            print(("created" if created else "exists "), "customer", spec.name)
+
+        permission_created = 0
+        for key, description in PERMISSION_DESCRIPTIONS.items():
+            _, created = await get_or_create_permission(db, str(key), description)
+            permission_created += int(created)
+        print(
+            "permissions:",
+            permission_created,
+            "created,",
+            len(PERMISSION_DESCRIPTIONS) - permission_created,
+            "existing",
+        )
+
+        counts = {"created": 0, "updated": 0, "unchanged": 0}
+        for role_code, mapping in ROLE_PERMISSIONS.items():
+            role = roles[role_code]
+            for key, scope in mapping.items():
+                result = await upsert_role_permission(db, role, str(key), str(scope))
+                counts[result] += 1
+        print(
+            "role_permissions:",
+            counts["created"],
+            "created,",
+            counts["updated"],
+            "updated,",
+            counts["unchanged"],
+            "unchanged",
+        )
 
         manager = users["manager@bizflow.dev"]
         root = teams["销售部"]
