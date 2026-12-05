@@ -1,7 +1,10 @@
+import uuid
+
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Team
+from app.models import AuditLog, Team, Visit
 from tests.helpers import auth_headers, create_user, login, seed_role
 
 
@@ -176,5 +179,88 @@ async def test_contact_hidden_across_teams(
 
     await login(client, other.email)
     response = await client.get(f"/api/contacts/{contact.json()['id']}")
+
+    assert response.status_code == 404
+
+
+async def test_visit_delete_is_soft_and_hidden(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    headers = auth_headers(await login(client, sales.email))
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=headers
+    )
+    visit = await client.post(
+        "/api/visits",
+        json={
+            "customer_id": customer.json()["id"],
+            "visit_at": "2026-12-05T10:00:00+08:00",
+            "raw_notes": "待删除拜访",
+        },
+        headers=headers,
+    )
+    visit_id = visit.json()["id"]
+
+    deleted = await client.delete(f"/api/visits/{visit_id}", headers=headers)
+
+    assert deleted.status_code == 204
+    listed = await client.get(f"/api/visits?customer_id={customer.json()['id']}")
+    assert listed.json() == []
+    detail = await client.get(f"/api/visits/{visit_id}")
+    assert detail.status_code == 404
+
+    row = await db_session.get(Visit, uuid.UUID(visit_id))
+    assert row is not None
+    assert row.deleted_at is not None
+    assert row.deleted_by == sales.id
+
+    audit = (
+        await db_session.execute(
+            select(AuditLog).where(AuditLog.action == "visit.delete")
+        )
+    ).scalar_one()
+    assert audit.actor_user_id == sales.id
+
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session, email="hr@test.dev", role_code="hr_ops", team_id=org["root"].id
+    )
+    await login(client, hr.email)
+    overview = await client.get("/api/dashboard/overview")
+    assert overview.json()["visit_count"] == 0
+
+
+async def test_delete_visit_hides_other_team(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    other = await create_user(
+        db_session, email="other@test.dev", role_code="sales", team_id=org["north"].id
+    )
+
+    sales_headers = auth_headers(await login(client, sales.email))
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=sales_headers
+    )
+    visit = await client.post(
+        "/api/visits",
+        json={
+            "customer_id": customer.json()["id"],
+            "visit_at": "2026-12-05T10:00:00+08:00",
+        },
+        headers=sales_headers,
+    )
+
+    other_headers = auth_headers(await login(client, other.email))
+    response = await client.delete(
+        f"/api/visits/{visit.json()['id']}", headers=other_headers
+    )
 
     assert response.status_code == 404

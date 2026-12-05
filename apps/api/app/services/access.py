@@ -59,7 +59,7 @@ async def get_scoped_contact(
 async def get_scoped_visit(
     db: AsyncSession, visit_id: uuid.UUID, principal: Principal
 ) -> Visit:
-    stmt = select(Visit).where(Visit.id == visit_id)
+    stmt = select(Visit).where(Visit.id == visit_id, Visit.deleted_at.is_(None))
     stmt = _apply_scope(
         stmt,
         owner_column=Visit.owner_user_id,

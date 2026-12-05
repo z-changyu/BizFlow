@@ -83,6 +83,12 @@ class Visit(Base):
         sa.Index("ix_visits_customer", "customer_id"),
         sa.Index("ix_visits_owner", "owner_user_id"),
         sa.Index("ix_visits_visit_at", "visit_at"),
+        sa.Index(
+            "ix_visits_active_team_at",
+            "team_id",
+            "visit_at",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -115,4 +121,13 @@ class Visit(Base):
         nullable=False,
         server_default=sa.text("now()"),
         onupdate=sa.func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.TIMESTAMP(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        sa.ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            name="fk_visits_deleted_by_users",
+        ),
     )

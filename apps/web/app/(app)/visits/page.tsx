@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarPlus, Search } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CalendarPlus, Search, Trash2 } from "lucide-react";
 
 import { VisitForm } from "@/components/forms/visit-form";
 import {
@@ -15,16 +16,20 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { VISIT_STATUS_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { useContacts, useCustomers, useUserMap, useVisits } from "@/lib/hooks";
+import type { Visit } from "@/lib/types";
 
 export default function VisitsPage() {
   const { user } = useAuth();
   const [customerId, setCustomerId] = useState("");
   const [status, setStatus] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const visits = useVisits({
     customer_id: customerId || undefined,
@@ -35,6 +40,18 @@ export default function VisitsPage() {
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
+
+  const remove = useMutation({
+    mutationFn: (visit: Visit) =>
+      apiFetch<void>(`/visits/${visit.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["visits"] });
+    },
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : "删除失败，请稍后重试");
+    },
+  });
 
   const customerMap = new Map(
     (customers.data ?? []).map((customer) => [customer.id, customer.name]),
@@ -56,6 +73,7 @@ export default function VisitsPage() {
         }
       />
 
+      {error ? <Alert>{error}</Alert> : null}
       {visits.error ? <Alert>{visits.error.message}</Alert> : null}
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -141,13 +159,33 @@ export default function VisitsPage() {
                       {visit.raw_notes || "暂无纪要"}
                     </p>
                   </div>
-                  <Link
-                    href={`/customers/${visit.customer_id}`}
-                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700"
-                  >
-                    <Search className="h-3 w-3" />
-                    查看客户
-                  </Link>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Link
+                      href={`/customers/${visit.customer_id}`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                    >
+                      <Search className="h-3 w-3" />
+                      查看客户
+                    </Link>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-rose-600 hover:bg-rose-50"
+                      loading={remove.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "确定删除这次拜访吗？删除后列表不再显示，但审计记录会保留。",
+                          )
+                        ) {
+                          remove.mutate(visit);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      删除
+                    </Button>
+                  </div>
                 </div>
               </Card>
             );

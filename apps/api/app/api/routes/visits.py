@@ -1,8 +1,9 @@
 """Visit CRUD, scoped by owner and team."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.access import get_scoped_contact, get_scoped_customer, get_scoped_visit
+from app.services.audit import write_audit
 
 router = APIRouter(prefix="/visits", tags=["visits"])
 visit_read = require_permission(PermissionKey.VISIT_READ)
@@ -33,6 +35,7 @@ async def list_visits(
 ) -> list[Visit]:
     stmt = (
         select(Visit)
+        .where(Visit.deleted_at.is_(None))
         .order_by(Visit.visit_at.desc(), Visit.id)
         .limit(limit)
         .offset(offset)
@@ -108,3 +111,28 @@ async def update_visit(
         setattr(visit, key, value)
     await db.commit()
     return visit
+
+
+@router.delete("/{visit_id}", status_code=204)
+async def delete_visit(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(visit_write),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    visit = await get_scoped_visit(db, visit_id, principal)
+    visit.deleted_at = datetime.now(UTC)
+    visit.deleted_by = principal.user.id
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="visit.delete",
+        entity_type="visit",
+        entity_id=visit.id,
+        before_snapshot={
+            "customer_id": str(visit.customer_id),
+            "visit_at": visit.visit_at.isoformat(),
+            "status": visit.status,
+        },
+    )
+    await db.commit()
+    return Response(status_code=204)

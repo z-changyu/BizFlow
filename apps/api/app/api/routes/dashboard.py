@@ -37,7 +37,7 @@ async def overview(
         principal=principal,
     )
     visit_stmt = _scoped(
-        select(func.count()).select_from(Visit),
+        select(func.count()).select_from(Visit).where(Visit.deleted_at.is_(None)),
         owner_column=Visit.owner_user_id,
         team_column=Visit.team_id,
         principal=principal,
