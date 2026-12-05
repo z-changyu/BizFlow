@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P3 已完成：LLM Provider、LangGraph 工作流、AgentRun / AgentEvent / ExtractionEvidence、Agent API、agent-worker 全部落地。后端 **119 个测试通过**，10 条合成样例覆盖金额、日期、客户歧义、缺失证据与重试。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P4 Review。**
+P3 已完成：LLM Provider、LangGraph 工作流、AgentRun / AgentEvent / ExtractionEvidence、Agent API、agent-worker 全部落地。后端 **121 个测试通过**，10 条合成样例覆盖金额、日期、客户歧义、缺失证据与重试。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P4 Review。**
 
 ---
 
@@ -141,8 +141,9 @@ LLM_SUPPORTS_JSON_OBJECT=true
 | 零业务写入 | `test_agent_workflow.py` | 每次运行后 `opportunities` / history / provenance / tasks 行数不变 |
 | Evidence Locator | `test_full_run_persists_evidence_and_events` | page/paragraph/table_cell/char_range 映射到 page_id/block_id；不可解析不落库 |
 | Agent API | `tests/test_agent_runs_api.py` | 启动分析、列表、详情、跨团队 404 |
+| agent-worker | `tests/test_agent_worker.py` | 正常完成；Provider 配置失败落 `failed` |
 | 迁移 | `0005_agent_runs` + `alembic check` | agent_runs / agent_events / extraction_evidences，无 drift |
-| 全量测试 | `pytest -q` | **119 passed** |
+| 全量测试 | `pytest -q` | **121 passed** |
 | 真实模型 | 火山方舟 smoke | **阻塞**：`.env` 的 `LLM_API_KEY` / `LLM_MODEL` 为空 |
 
 ### 4.5 迁移链
@@ -196,7 +197,7 @@ bizflow/
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage
 │   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005
-│   └── tests/                       119 个测试
+│   └── tests/                       121 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent 已接入
 ├── apps/web/
 │   ├── app/
@@ -407,7 +408,7 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **119 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **121 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 10 个路由构建成功
 4. 起后端、parse-worker、agent-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
