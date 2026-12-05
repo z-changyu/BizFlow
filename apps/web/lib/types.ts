@@ -316,3 +316,84 @@ export interface OutboxEvent {
   created_at: string;
   delivered_at: string | null;
 }
+
+export interface TrendPoint {
+  date: string;
+  count: number;
+}
+
+export interface StageMetric {
+  stage_code: string;
+  count: number;
+  amount_total: string | null;
+  amount_known_count: number;
+  amount_unknown_count: number;
+}
+
+export interface StageDwell {
+  stage_code: string;
+  avg_days: number;
+  sample_size: number;
+}
+
+export interface TaskMetrics {
+  open_count: number;
+  overdue_count: number;
+  overdue_rate: number;
+  completed_in_range: number;
+}
+
+export interface TeamMetric {
+  team_id: string;
+  team_name: string;
+  member_count: number;
+  visit_count: number;
+  opportunity_count: number;
+  amount_total: string | null;
+  overdue_task_count: number;
+}
+
+export interface DashboardMetrics {
+  days: number;
+  start_date: string;
+  end_date: string;
+  currency: string;
+  amount_total: string | null;
+  amount_known_count: number;
+  amount_unknown_count: number;
+  visit_trend: TrendPoint[];
+  stage_distribution: StageMetric[];
+  stage_dwell: StageDwell[];
+  tasks: TaskMetrics;
+  teams: TeamMetric[];
+}
+
+export interface HrTeamMetric {
+  team_id: string;
+  team_name: string;
+  member_count: number;
+  visit_count: number;
+  opportunity_count: number;
+  stage_distribution: Record<string, number>;
+  task_completion_rate: number;
+  overdue_rate: number;
+}
+
+export interface HrDashboard {
+  days: number;
+  start_date: string;
+  end_date: string;
+  teams: HrTeamMetric[];
+  suppressed_team_count: number;
+}
+
+export interface Baseline {
+  id: string;
+  metric_key: string;
+  value: string;
+  unit: string;
+  sample_size: number;
+  notes: string | null;
+  collected_at: string;
+  created_by: string | null;
+}

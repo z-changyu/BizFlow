@@ -33,3 +33,18 @@ class AgentEventOut(BaseModel):
     event_type: str
     payload: dict[str, Any] | None
     created_at: datetime
+
+
+class FixtureRequest(BaseModel):
+    fixture_id: str | None = None
+
+
+class FixtureOut(BaseModel):
+    fixture_id: str
+    path: str
+    event_count: int
+    evidence_count: int
+
+
+class ReplayRequest(BaseModel):
+    fixture_id: str

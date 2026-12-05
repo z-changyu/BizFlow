@@ -1,42 +1,57 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUpRight,
   CalendarClock,
   LayoutGrid,
   ListChecks,
+  Timer,
+  TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
 
 import {
   Alert,
   Badge,
+  Button,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
   EmptyState,
+  Field,
+  Input,
   PageHeader,
+  Select,
   Skeleton,
   StatCard,
 } from "@/components/ui";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   isOverdue,
+  STAGE_LABELS,
   TASK_PRIORITY_LABELS,
   VISIT_STATUS_LABELS,
 } from "@/lib/constants";
 import { formatDate, formatDateTime } from "@/lib/format";
 import {
+  useBaselines,
   useCustomerMap,
+  useDashboardMetrics,
   useDashboardOverview,
+  useHrDashboard,
   useOpportunities,
   useTasks,
   useUserMap,
   useVisits,
 } from "@/lib/hooks";
+import type { Baseline, DashboardMetrics, HrDashboard } from "@/lib/types";
 
 export default function WorkbenchPage() {
   const { user } = useAuth();
@@ -51,6 +66,8 @@ function BusinessWorkbench() {
   const opportunities = useOpportunities();
   const tasks = useTasks({ status: "open" });
   const visits = useVisits();
+  const metrics = useDashboardMetrics(90);
+  const baselines = useBaselines();
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
@@ -59,7 +76,12 @@ function BusinessWorkbench() {
   const overdue = openTasks.filter((task) => isOverdue(task.due_at));
   const recentVisits = (visits.data ?? []).slice(0, 5);
   const upcomingTasks = openTasks.slice(0, 5);
-  const error = customers.error ?? opportunities.error ?? tasks.error ?? visits.error;
+  const error =
+    customers.error ??
+    opportunities.error ??
+    tasks.error ??
+    visits.error ??
+    metrics.error;
 
   return (
     <div className="space-y-6">
@@ -115,6 +137,13 @@ function BusinessWorkbench() {
           tone={overdue.length > 0 ? "amber" : "emerald"}
         />
       </div>
+
+      <BusinessMetricsSection
+        metrics={metrics.data}
+        loading={metrics.isLoading}
+      />
+
+      <BaselineSummary baselines={baselines.data ?? []} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <QuickAction
@@ -283,9 +312,487 @@ function QuickAction({
   );
 }
 
+function formatMoney(value: string | null, currency = "CNY"): string {
+  if (!value) return "待确认";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return value;
+  if (Math.abs(amount) >= 10000) {
+    return `${currency} ${(amount / 10000).toLocaleString("zh-CN", {
+      maximumFractionDigits: 1,
+    })} 万`;
+  }
+  return `${currency} ${amount.toLocaleString("zh-CN")}`;
+}
+
+function MetricBar({
+  label,
+  value,
+  max,
+  hint,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  hint?: string;
+}) {
+  const width = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
+  return (
+    <div>
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-slate-600">{label}</span>
+        <span className="font-medium text-slate-800">{hint ?? value}</span>
+      </div>
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+        <div
+          className="h-full rounded-full bg-indigo-500"
+          style={{ width: `${width}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function BusinessMetricsSection({
+  metrics,
+  loading,
+}: {
+  metrics?: DashboardMetrics;
+  loading: boolean;
+}) {
+  if (loading) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton key={index} className="h-28 w-full" />
+        ))}
+      </div>
+    );
+  }
+  if (!metrics) return null;
+  const maxTrend = Math.max(1, ...metrics.visit_trend.map((item) => item.count));
+  const maxStage = Math.max(
+    1,
+    ...metrics.stage_distribution.map((item) => item.count),
+  );
+  const avgDwell =
+    metrics.stage_dwell.length > 0
+      ? metrics.stage_dwell.reduce(
+          (sum, item) => sum + item.avg_days * item.sample_size,
+          0,
+        ) /
+        metrics.stage_dwell.reduce((sum, item) => sum + item.sample_size, 0)
+      : 0;
+  return (
+    <div data-testid="business-metrics" className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="商机金额"
+          value={formatMoney(metrics.amount_total, metrics.currency)}
+          hint={`已知金额 ${metrics.amount_known_count} 个，待确认 ${metrics.amount_unknown_count} 个`}
+          icon={<Wallet className="h-5 w-5" />}
+          tone="emerald"
+        />
+        <StatCard
+          label="任务逾期率"
+          value={`${(metrics.tasks.overdue_rate * 100).toFixed(1)}%`}
+          hint={`逾期 ${metrics.tasks.overdue_count} / 待办 ${metrics.tasks.open_count}`}
+          icon={<AlertTriangle className="h-5 w-5" />}
+          tone={metrics.tasks.overdue_count > 0 ? "amber" : "emerald"}
+        />
+        <StatCard
+          label="阶段平均停留"
+          value={`${avgDwell.toFixed(1)} 天`}
+          hint="按阶段事件加权"
+          icon={<Timer className="h-5 w-5" />}
+          tone="sky"
+        />
+        <StatCard
+          label="近 90 天完成"
+          value={metrics.tasks.completed_in_range}
+          hint="已完成任务"
+          icon={<TrendingUp className="h-5 w-5" />}
+          tone="indigo"
+        />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div>
+              <CardTitle>拜访趋势</CardTitle>
+              <p className="mt-1 text-xs text-slate-500">
+                {metrics.start_date} ~ {metrics.end_date}，按日统计
+              </p>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="flex h-40 items-end gap-1">
+              {metrics.visit_trend.map((point) => (
+                <div
+                  key={point.date}
+                  title={`${point.date}: ${point.count}`}
+                  className="flex-1 rounded-t bg-indigo-400/80 transition hover:bg-indigo-600"
+                  style={{
+                    height: `${Math.max(
+                      point.count > 0 ? 4 : 0,
+                      (point.count / maxTrend) * 100,
+                    )}%`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="mt-2 flex justify-between text-[10px] text-slate-400">
+              <span>{metrics.visit_trend[0]?.date}</span>
+              <span>{metrics.visit_trend.at(-1)?.date}</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>阶段分布</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {metrics.stage_distribution.length === 0 ? (
+              <EmptyState title="暂无商机" />
+            ) : (
+              metrics.stage_distribution.map((item) => (
+                <MetricBar
+                  key={item.stage_code}
+                  label={STAGE_LABELS[item.stage_code] ?? item.stage_code}
+                  value={item.count}
+                  max={maxStage}
+                  hint={`${item.count} 个 · ${formatMoney(
+                    item.amount_total,
+                    metrics.currency,
+                  )}`}
+                />
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>阶段停留</CardTitle>
+              <p className="mt-1 text-xs text-slate-500">
+                从进入阶段到离开阶段的平均天数
+              </p>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {metrics.stage_dwell.length === 0 ? (
+              <EmptyState title="暂无阶段事件" />
+            ) : (
+              metrics.stage_dwell.map((item) => (
+                <div
+                  key={item.stage_code}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <span className="text-slate-600">
+                    {STAGE_LABELS[item.stage_code] ?? item.stage_code}
+                  </span>
+                  <span className="font-medium text-slate-800">
+                    {item.avg_days.toFixed(1)} 天
+                    <span className="ml-2 font-normal text-slate-400">
+                      {item.sample_size} 个样本
+                    </span>
+                  </span>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>团队聚合</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {metrics.teams.length === 0 ? (
+              <EmptyState
+                title="个人视角"
+                description="团队聚合仅对经理及以上数据范围展示。"
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr>
+                      <th className="pb-2">团队</th>
+                      <th className="pb-2">成员</th>
+                      <th className="pb-2">拜访</th>
+                      <th className="pb-2">商机</th>
+                      <th className="pb-2">金额</th>
+                      <th className="pb-2">逾期</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {metrics.teams.map((team) => (
+                      <tr key={team.team_id}>
+                        <td className="py-2 font-medium text-slate-700">
+                          {team.team_name}
+                        </td>
+                        <td className="py-2">{team.member_count}</td>
+                        <td className="py-2">{team.visit_count}</td>
+                        <td className="py-2">{team.opportunity_count}</td>
+                        <td className="py-2">
+                          {formatMoney(team.amount_total, metrics.currency)}
+                        </td>
+                        <td className="py-2">{team.overdue_task_count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+const BASELINE_LABELS: Record<string, string> = {
+  handoff_count: "数据交接次数",
+  visit_to_opportunity_hours: "拜访到商机更新时间",
+  hr_weekly_report_hours: "HR 周报制作耗时",
+};
+
+function BaselineSummary({ baselines }: { baselines: Baseline[] }) {
+  const latest = new Map<string, Baseline>();
+  for (const item of baselines) {
+    if (!latest.has(item.metric_key)) latest.set(item.metric_key, item);
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>人工基线</CardTitle>
+          <p className="mt-1 text-xs text-slate-500">
+            改造前的人工流程基线，用于 P5 效果对比。
+          </p>
+        </div>
+        <Badge tone={latest.size ? "emerald" : "slate"}>
+          {latest.size ? `${latest.size} 项已采集` : "未采集"}
+        </Badge>
+      </CardHeader>
+      <CardContent>
+        {latest.size === 0 ? (
+          <EmptyState
+            title="尚未采集基线"
+            description="由 HR / 商务运营在工作台录入交接次数、拜访到商机更新时间与周报耗时。"
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {Object.entries(BASELINE_LABELS).map(([key, label]) => {
+              const item = latest.get(key);
+              return (
+                <div
+                  key={key}
+                  className="rounded-xl border border-slate-200 p-3"
+                >
+                  <p className="text-[11px] text-slate-500">{label}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-800">
+                    {item ? `${item.value} ${item.unit}` : "未采集"}
+                  </p>
+                  {item ? (
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      {formatDate(item.collected_at)} · 样本 {item.sample_size}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function HrMetricsSection({
+  dashboard,
+  loading,
+}: {
+  dashboard?: HrDashboard;
+  loading: boolean;
+}) {
+  if (loading) return <Skeleton className="h-48 w-full" />;
+  if (!dashboard) return null;
+  return (
+    <div data-testid="hr-metrics">
+      <Card>
+        <CardHeader>
+        <div>
+          <CardTitle>团队经营聚合</CardTitle>
+          <p className="mt-1 text-xs text-slate-500">
+            仅展示团队、人数、拜访/商机数量、阶段分布与任务率；不含金额与客户敏感信息。
+          </p>
+        </div>
+        <Badge tone="emerald">白名单</Badge>
+      </CardHeader>
+      <CardContent>
+        {dashboard.teams.length === 0 ? (
+          <EmptyState
+            title="暂无可展示团队"
+            description={`小样本团队已抑制 ${dashboard.suppressed_team_count} 个。`}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400">
+                <tr>
+                  <th className="pb-2">团队</th>
+                  <th className="pb-2">成员</th>
+                  <th className="pb-2">拜访</th>
+                  <th className="pb-2">商机</th>
+                  <th className="pb-2">阶段分布</th>
+                  <th className="pb-2">完成率</th>
+                  <th className="pb-2">逾期率</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dashboard.teams.map((team) => (
+                  <tr key={team.team_id}>
+                    <td className="py-2 font-medium text-slate-700">
+                      {team.team_name}
+                    </td>
+                    <td className="py-2">{team.member_count}</td>
+                    <td className="py-2">{team.visit_count}</td>
+                    <td className="py-2">{team.opportunity_count}</td>
+                    <td className="py-2">
+                      {Object.entries(team.stage_distribution)
+                        .map(
+                          ([stage, count]) =>
+                            `${STAGE_LABELS[stage] ?? stage} ${count}`,
+                        )
+                        .join(" · ") || "—"}
+                    </td>
+                    <td className="py-2">
+                      {(team.task_completion_rate * 100).toFixed(1)}%
+                    </td>
+                    <td className="py-2">
+                      {(team.overdue_rate * 100).toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {dashboard.suppressed_team_count > 0 ? (
+              <p className="mt-2 text-[10px] text-slate-400">
+                已抑制 {dashboard.suppressed_team_count} 个小样本团队。
+              </p>
+            ) : null}
+          </div>
+        )}
+      </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function BaselineForm() {
+  const queryClient = useQueryClient();
+  const [metricKey, setMetricKey] = useState("handoff_count");
+  const [value, setValue] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () =>
+      apiFetch<Baseline>("/dashboard/baselines", {
+        method: "POST",
+        body: JSON.stringify({
+          metric_key: metricKey,
+          value,
+          unit:
+            metricKey === "handoff_count"
+              ? "次/周"
+              : metricKey === "visit_to_opportunity_hours"
+                ? "小时"
+                : "小时/周",
+          sample_size: 1,
+          notes: notes || null,
+        }),
+      }),
+    onSuccess: () => {
+      setValue("");
+      setNotes("");
+      setError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["dashboard", "baselines"],
+      });
+    },
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : "保存失败");
+    },
+  });
+  return (
+    <div data-testid="baseline-form">
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>录入人工基线</CardTitle>
+            <p className="mt-1 text-xs text-slate-500">
+              仅 HR / 商务运营可录入；录入后业务工作台可查看。
+            </p>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {error ? <Alert>{error}</Alert> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="指标">
+              <Select
+                data-testid="baseline-metric"
+                value={metricKey}
+                onChange={(event) => setMetricKey(event.target.value)}
+              >
+                {Object.entries(BASELINE_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="数值">
+              <Input
+                data-testid="baseline-value"
+                inputMode="decimal"
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                placeholder="例如 12.5"
+              />
+            </Field>
+          </div>
+          <Field label="备注（可选）">
+            <Input
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="采集口径、样本周期等"
+            />
+          </Field>
+          <Button
+            data-testid="baseline-save"
+            onClick={() => mutation.mutate()}
+            loading={mutation.isPending}
+            disabled={!value.trim()}
+          >
+            保存基线
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function HrOverview() {
   const { user } = useAuth();
   const overview = useDashboardOverview();
+  const hr = useHrDashboard(90);
+  const baselines = useBaselines();
 
   return (
     <div className="space-y-6">
@@ -295,6 +802,7 @@ function HrOverview() {
       />
 
       {overview.error ? <Alert>{overview.error.message}</Alert> : null}
+      {hr.error ? <Alert>{hr.error.message}</Alert> : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -327,6 +835,12 @@ function HrOverview() {
           tone="amber"
         />
       </div>
+
+      <HrMetricsSection dashboard={hr.data} loading={hr.isLoading} />
+
+      <BaselineSummary baselines={baselines.data ?? []} />
+
+      <BaselineForm />
 
       <Card>
         <CardHeader>

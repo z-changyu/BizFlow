@@ -1,19 +1,35 @@
 """Whitelist aggregate counts for HR and business operations."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_permission
+from app.api.deps import get_current_user, require_permission
 from app.db.session import get_session
-from app.models import Customer, FollowupTask, Opportunity, User, Visit
-from app.schemas.dashboard import DashboardOverview
-from app.security.principal import Principal
+from app.models import (
+    Customer,
+    FollowupTask,
+    MetricBaseline,
+    Opportunity,
+    User,
+    Visit,
+)
+from app.schemas.dashboard import (
+    BaselineCreate,
+    BaselineOut,
+    DashboardMetrics,
+    DashboardOverview,
+    HrDashboard,
+)
+from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
+from app.services.dashboard import business_metrics, hr_dashboard
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 dashboard_read = require_permission(PermissionKey.DASHBOARD_READ)
+dashboard_write = require_permission(PermissionKey.DASHBOARD_READ, csrf=True)
+metrics_read = require_permission(PermissionKey.OPPORTUNITY_READ)
 
 
 def _scoped(stmt, *, owner_column, team_column, principal: Principal):
@@ -76,3 +92,58 @@ async def overview(
         open_task_count=open_task_count or 0,
         overdue_task_count=overdue_task_count or 0,
     )
+
+
+@router.get("/metrics", response_model=DashboardMetrics)
+async def metrics(
+    days: int = Query(90, ge=7, le=365),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> DashboardMetrics:
+    return await business_metrics(db, principal, days)
+
+
+@router.get("/hr", response_model=HrDashboard)
+async def hr_metrics(
+    days: int = Query(90, ge=7, le=365),
+    principal: Principal = Depends(dashboard_read),
+    db: AsyncSession = Depends(get_session),
+) -> HrDashboard:
+    return await hr_dashboard(db, principal, days)
+
+
+@router.get("/baselines", response_model=list[BaselineOut])
+async def list_baselines(
+    metric_key: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[MetricBaseline]:
+    stmt = (
+        select(MetricBaseline)
+        .order_by(MetricBaseline.collected_at.desc(), MetricBaseline.id)
+        .limit(limit)
+    )
+    if metric_key:
+        stmt = stmt.where(MetricBaseline.metric_key == metric_key)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+@router.post("/baselines", response_model=BaselineOut, status_code=201)
+async def create_baseline(
+    payload: BaselineCreate,
+    principal: Principal = Depends(dashboard_write),
+    db: AsyncSession = Depends(get_session),
+) -> MetricBaseline:
+    row = MetricBaseline(
+        metric_key=payload.metric_key,
+        value=payload.value,
+        unit=payload.unit,
+        sample_size=payload.sample_size,
+        notes=payload.notes,
+        created_by=principal.user.id,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row

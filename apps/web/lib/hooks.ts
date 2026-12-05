@@ -7,9 +7,12 @@ import { useAuth } from "@/lib/auth";
 import type {
   AgentRun,
   Attachment,
+  Baseline,
   Contact,
   Customer,
+  DashboardMetrics,
   DashboardOverview,
+  HrDashboard,
   Notification,
   Opportunity,
   OutboxEvent,
@@ -154,6 +157,28 @@ export function useDashboardOverview() {
   return useQuery({
     queryKey: ["dashboard", "overview"],
     queryFn: () => apiFetch<DashboardOverview>("/dashboard/overview"),
+  });
+}
+
+export function useDashboardMetrics(days = 90) {
+  return useQuery({
+    queryKey: ["dashboard", "metrics", days],
+    queryFn: () =>
+      apiFetch<DashboardMetrics>(`/dashboard/metrics?days=${days}`),
+  });
+}
+
+export function useHrDashboard(days = 90) {
+  return useQuery({
+    queryKey: ["dashboard", "hr", days],
+    queryFn: () => apiFetch<HrDashboard>(`/dashboard/hr?days=${days}`),
+  });
+}
+
+export function useBaselines() {
+  return useQuery({
+    queryKey: ["dashboard", "baselines"],
+    queryFn: () => apiFetch<Baseline[]>("/dashboard/baselines?limit=50"),
   });
 }
 

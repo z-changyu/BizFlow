@@ -12,18 +12,23 @@ from app.llm.pricing import aggregate_usage, estimate_cost
 from app.models import AgentEvent, AgentRun
 
 
-async def _record_llm_usage(
-    db: AsyncSession, run: AgentRun, usages: list[LLMUsage]
+async def _record_llm_trace(
+    db: AsyncSession,
+    run: AgentRun,
+    usages: list[LLMUsage],
+    calls: list[dict],
 ) -> None:
     usage = aggregate_usage(usages)
-    if usage is None:
-        return
-    cost, currency = estimate_cost(usage)
-    run.llm_usage = usage
-    run.llm_cost = cost
-    run.llm_cost_currency = currency if cost is not None else None
-    await db.commit()
-    await db.refresh(run)
+    if usage is not None:
+        cost, currency = estimate_cost(usage)
+        run.llm_usage = usage
+        run.llm_cost = cost
+        run.llm_cost_currency = currency if cost is not None else None
+    if calls:
+        run.llm_calls = calls
+    if usage is not None or calls:
+        await db.commit()
+        await db.refresh(run)
 
 
 async def execute_agent_run(
@@ -39,6 +44,7 @@ async def execute_agent_run(
     await db.commit()
 
     usage_start = len(getattr(provider, "usage", []))
+    call_start = len(getattr(provider, "call_log", []))
     start_seq = await db.scalar(
         select(func.max(AgentEvent.event_seq)).where(
             AgentEvent.agent_run_id == run.id
@@ -50,8 +56,11 @@ async def execute_agent_run(
             {"run_id": str(run.id), "event_seq": start_seq or 0}
         )
         await db.refresh(run)
-        await _record_llm_usage(
-            db, run, getattr(provider, "usage", [])[usage_start:]
+        await _record_llm_trace(
+            db,
+            run,
+            getattr(provider, "usage", [])[usage_start:],
+            getattr(provider, "call_log", [])[call_start:],
         )
         return run
     except Exception as exc:  # noqa: BLE001
@@ -63,7 +72,10 @@ async def execute_agent_run(
             str(exc),
         )
         if failed is not None:
-            await _record_llm_usage(
-                db, failed, getattr(provider, "usage", [])[usage_start:]
+            await _record_llm_trace(
+                db,
+                failed,
+                getattr(provider, "usage", [])[usage_start:],
+                getattr(provider, "call_log", [])[call_start:],
             )
         return failed

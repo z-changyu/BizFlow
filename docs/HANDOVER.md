@@ -1,7 +1,7 @@
 # BizFlow AI · 交接文档
 
 > 更新时间：2026-12-05
-> 交接范围：**P0、P1、P2、P3、P4 已完成；P5 尚未开始**
+> 交接范围：**P0、P1、P2、P3、P4、P5 已完成；P6 尚未开始**
 > 代码仓库：`~/projects/bizflow`（WSL 内），Windows 侧访问 `\\wsl$\Ubuntu-24.04\home\Squidward\projects\bizflow`
 > 远程仓库：https://github.com/z-changyu/BizFlow
 
@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P4 已完成：Review API、全局幂等、事务内权限重检、单事务业务写入、Outbox、notify-worker、AI Diff 逐字段审阅、任务负责人、dead-letter 重试和 LLM token/费用记录全部落地。后端 **145 个测试通过**，前端 12 个路由构建成功，并完成真实浏览器审阅闭环。真实火山方舟 `deepseek-v4-1-flash-261017` 已验证：单次 AgentRun 2960 输入 / 1112 输出 tokens，费用 ¥0.0148（2/8 元每百万高峰价）。**下一步 P5 看板、Fixture 与量化评测。**
+P5 已完成：经营看板、HR 聚合、Fixture/Replay、30 条 Gold Dataset、离线评测和人工基线全部落地。后端 **153 个测试通过**，前端 12 个路由构建成功。Gold 评测字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100%，无重复副作用。P5 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**下一步 P6 部署、性能与上线验收。**
 
 ---
 
@@ -167,9 +167,24 @@ LLM_COST_CURRENCY=CNY
 | Token/费用 | `tests/test_agent_workflow.py`、`test_agent_run_api_returns_usage_and_cost` | 按 Run 累计 token；按单价计算费用；API 返回 usage/cost |
 | 前端 | `pnpm --filter web build` | 12 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
 | 迁移 | `0006` + `0007` + `0008` + `alembic check` | 幂等/Outbox/通知/费用/幂等 TTL，无 drift |
-| 全量测试 | `pytest -q` | **145 passed** |
+| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **153 passed** |
 
-### 4.6 迁移链
+### 4.6 P5
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| 经营指标 | `tests/test_dashboard_metrics.py` | 拜访趋势、阶段分布、阶段停留、任务逾期、团队金额聚合 |
+| HR 聚合 | 同一测试 | 仅团队/人数/拜访/商机/阶段/任务率；无金额与客户敏感信息 |
+| 小样本抑制 | 同一测试 | 团队拜访+商机 < 3 时抑制并计数 |
+| 看板前端 | 浏览器验收 | 经理看板渲染金额/趋势/阶段/停留/团队；HR 可录入基线 |
+| Fixture 录制 | `tests/test_fixture_replay.py` | 输入、LLM 调用、输出、Diff、事件、证据、版本元数据 |
+| Replay | 同一测试 | 不访问外部模型；Diff 可重复；业务表零写入 |
+| Gold Dataset | `fixtures/gold_v1/` + `test_gold_eval.py` | 30 条；字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100% |
+| 人工基线 | `test_hr_can_record_baseline_and_business_can_read` | 交接次数、拜访到商机更新时间、HR 周报耗时；HR 写入，业务只读 |
+| 迁移 | `0009` + `0010` + `alembic check` | `agent_runs.llm_calls`、`metric_baselines`，无 drift |
+| 全量测试 | `pytest -q` | **153 passed** |
+
+### 4.7 迁移链
 
 ```
 0001  初始 14 张表
@@ -180,9 +195,11 @@ LLM_COST_CURRENCY=CNY
 0006  idempotency_records / outbox_events / notifications
 0007  agent_runs.llm_usage / llm_cost / llm_cost_currency
 0008  idempotency_records.expires_at + 索引
+0009  agent_runs.llm_calls
+0010  metric_baselines
 ```
 
-### 4.7 演示账号
+### 4.8 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -215,35 +232,34 @@ bizflow/
 │   │   ├── core/                    config, logging, errors, middleware
 │   │   ├── db/                      base.py（Base + 命名约定）、session.py
 │   │   ├── domain/                  amount、close_date、opportunity、enums、errors
-│   │   ├── llm/                     base、openai_compatible、fake、factory、pricing
-│   │   ├── models/                  identity、crm、opportunity、attachment、agent、review、audit
+│   │   ├── llm/                     base、openai_compatible、fake、factory、pricing、replay
+│   │   ├── models/                  identity、crm、opportunity、attachment、agent、review、audit、metrics
 │   │   ├── parsers/                 base、text、docx、pdf、image、ocr
 │   │   ├── schemas/                 auth、customer、contact、visit、opportunity、task、user、dashboard、attachment、agent、review、notification、outbox
-│   │   ├── scripts/seed.py          幂等演示数据
+│   │   ├── scripts/                 seed、build_gold_fixtures、evaluate_gold
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
-│   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox
-│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008
-│   └── tests/                       145 个测试
+│   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox、dashboard、fixtures
+│   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008 / 0009 / 0010
+│   └── tests/                       153 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox / cleanup_idempotency
 ├── apps/web/
 │   ├── app/
 │   │   ├── login/                   登录页
 │   │   ├── (app)/                   AuthGuard + AppShell
-│   │   │   ├── workbench/           销售/经理工作台 + HR 聚合视图
+│   │   │   ├── workbench/           销售/经理 P5 看板 + HR 聚合与基线
 │   │   │   ├── customers/           列表 + [id] 详情
 │   │   │   ├── visits/              拜访列表 + [id] 附件/解析/AI 分析
 │   │   │   ├── agent-runs/[id]/     AI Diff 逐字段审阅
 │   │   │   ├── notifications/       站内通知
 │   │   │   ├── outbox/              管理员投递队列与 dead-letter 重试
 │   │   │   ├── opportunities/       五阶段 Kanban
-│   │   │   ├── tasks/               任务列表 + 新建/编辑
-│   │   │   └── notifications/       站内通知
+│   │   │   └── tasks/               任务列表 + 新建/编辑
 │   │   ├── globals.css
 │   │   └── layout.tsx
 │   ├── components/                  ui、app-shell、auth-guard、login-form、forms/*
 │   └── lib/                         api、auth、hooks、types、constants、format、datetime
 ├── packages/contracts/              空（P1 未引入代码生成）
-├── infra/ fixtures/ docs/
+├── infra/ fixtures/gold_v1 docs/
 └── pnpm-workspace.yaml / package.json / .env.example
 ```
 
@@ -301,38 +317,39 @@ bizflow/
 18. **已处理的 AgentRun 不能重新打开**：拒绝/暂缓后只能重新发起分析；需要补“撤销审阅”或新 Run 关联策略。
 19. **费用单价需手工配置**：代码不内置火山方舟价格；未配置两项单价时只记录 token，不计算金额。
 20. **缓存 token 未单独计价**：`cached_tokens` 已记录，但费用仍按普通输入 token 计算；如果 Ark 对缓存命中给折扣，需要补缓存单价。
-21. **没有跨 Run 费用汇总**：当前只按 AgentRun 记录；P5 看板需要补按用户/团队/时间窗聚合和预算告警。
+21. **没有跨 Run 费用汇总**：P5 看板已聚合商机金额，但 LLM 费用仍只按 AgentRun 记录，未按用户/团队/时间窗聚合，也无预算告警。
+22. **看板团队聚合是 N+1 查询**：每个团队分别查成员/拜访/商机/金额/逾期；团队数量大时需要改成一次 group by。
+23. **阶段停留的当前阶段用 `now()`**：同一指标随时间变化，历史快照不可复现；需要把指标计算时间固定到查询参数。
+24. **Gold Dataset 是模板生成**：30 条覆盖规则与字段，但不是真实业务样本；P6 需要替换/补充真实脱敏数据。
+25. **Replay 依赖当前数据库上下文**：fixture 只记录 Agent 输入/输出，不包含客户、附件页、商机的完整快照；数据变化后回放 Diff 可能漂移。
+26. **人工基线采集粒度不足**：`sample_size` 默认 1，没有采集周期、口径和团队字段；需要补结构化采集表单。
+27. **HR 小样本阈值硬编码 3**：`SUPPRESS_MIN_EVENTS = 3`，不同业务规模需要配置化。
 
 ---
 
-## 8. P4 已完成与下一步 P5
+## 8. P5 已完成与下一步 P6
 
-### P4 已完成
+### P5 已完成
 
-目标已达成：Review API、全局幂等、事务内权限重检、单事务业务写入、Outbox、notify-worker、AI Diff 逐字段审阅和 dead-letter 重试均已落地。
+目标已达成：经营看板、HR 聚合、Fixture/Replay、Gold Dataset、离线评测和人工基线均已落地。
 
-- Review API：`POST /api/agent-runs/{id}/review`，支持 `approve` / `approve_with_edits` / `reject` / `defer`；必须带 `Idempotency-Key`。
-- 幂等：`idempotency_records` UNIQUE(scope, key) + `request_hash`；同 key 同 hash 重放原 `response_snapshot`，不同 hash 409；真并发由两个独立连接测试验证。
-- 权限：路由依赖之外，`ReviewService` 在事务内重新读取 `VISIT_READ` / `OPPORTUNITY_WRITE` / `TASK_WRITE` 及最新 scope；撤销后 403 且整体回滚。
-- 事务：`opportunity.version` 乐观锁、商机更新、history、stage event、provenance、tasks、outbox、audit、AgentRun.review_status 在同一事务提交。
-- 字段组：金额 single/range/unknown 与日期 start/end/precision/anchor 整组校验；直接采纳遇到校验错误返回 422，必须修改后确认。
-- 逐字段：前端可勾选“采纳此字段”，未勾选字段不写入商机；任务可选择负责人。
-- 证据：provenance 写入 `source_attachment_id`、`evidence_id`、原文、单位与锚点。
-- Outbox：Review 只写 `outbox_events`；notify-worker 消费后写 `notifications`，失败指数退避，5 次后 dead-letter；管理员可在 `/outbox` 重试。
-- 成本：Provider 解析 `usage`，按 Run 累计 prompt/completion/cached token 与调用次数；配置每百万 token 单价后写入 `llm_cost` / `llm_cost_currency`。
-- 前端：拜访详情启动分析并轮询；`/agent-runs/[id]` 展示原值/建议值/证据/校验提示，可逐字段确认、编辑、分配任务，并显示 token 与预估费用；`/notifications` 和 `/outbox` 已接入。
+- 看板：`GET /api/dashboard/metrics` 返回拜访趋势、阶段分布、阶段停留、任务逾期率、团队聚合金额；按当前 scope 过滤。
+- HR：`GET /api/dashboard/hr` 只返回团队/人数/拜访/商机/阶段/任务率；团队拜访+商机 < 3 时抑制并计数，不返回金额与客户敏感信息。
+- 前端：经理工作台展示金额、趋势、阶段、停留、团队表；HR 工作台展示团队聚合并可录入人工基线。
+- Fixture：`record_agent_run_fixture` 记录输入、`llm_calls`、输出、Diff、事件、证据与版本元数据；`agent_runs.llm_calls` 保存原始调用。
+- Replay：`ReplayProvider` + `replay_fixture` 不访问外部模型，只写 AgentRun/事件/证据，不写业务表；同一 fixture 多次回放 Diff 一致。
+- Gold Dataset：`fixtures/gold_v1/` 30 条；`evaluate_gold` 输出字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100%、重复副作用 0。
+- 基线：`metric_baselines` 表 + `GET/POST /api/dashboard/baselines`；HR 写入交接次数、拜访到商机更新时间、HR 周报耗时，业务只读。
 
-### 下一步：P5 经营看板、Fixture 与量化评测
+### 下一步：P6 部署、性能与上线验收
 
-1. 定义指标分子、分母、时间窗、去重规则和数据范围。
-2. 实现拜访趋势、商机阶段分布、阶段停留时间、任务逾期和团队聚合金额。
-3. HR 看板严格执行字段白名单和小样本金额抑制。
-4. 实现 AgentRun 录制：输入、附件解析报告、事件、工具输入输出、结构化输出、Diff 和版本元数据。
-5. 实现 ReplayProvider / ReplayRunner：不访问外部模型、不执行真实副作用，按事件序列回放。
-6. 建立 30—50 条 Gold Dataset；按字段准确率、Evidence 定位率、unknown 覆盖和重复副作用评测。
-7. 采集人工基线：数据交接次数、拜访到商机更新时间、HR 周报制作耗时。
+1. 生产部署：PostgreSQL、Redis、对象存储、Alembic 迁移、API/worker/前端进程与健康检查。
+2. 安全：HTTPS、Secure Cookie、CSRF、上传限制、密钥管理、审计与备份恢复。
+3. 性能：看板 SQL 索引与团队聚合 N+1 优化、附件解析并发、Agent 超时/限流、LLM 预算告警。
+4. 可观测性：结构化日志、指标、告警、Outbox dead-letter 通知。
+5. 验收：用真实业务数据补足 30—50 条 Gold Dataset，完成用户验收与回滚预案。
 
-**P5 验收**：看板指标可复算；Replay 结果可重复；Gold Dataset 有覆盖率下限和 Evidence 定位率。
+**P6 验收**：生产环境可部署、可观测、可回滚；真实数据集达到字段准确率、Evidence 定位率与 unknown 覆盖率下限。
 
 ### P2 任务清单（已完成，保留作记录）
 
@@ -445,6 +462,10 @@ Windows 侧可直接访问 `http://localhost:8000` 和 `http://localhost:3000`�
 22. **路由权限依赖不等于事务内权限**：ReviewService 会重新读取 `VISIT_READ` / `OPPORTUNITY_WRITE` / `TASK_WRITE` 的最新 scope；只靠 `Depends` 会在权限撤销后留下竞态。
 23. **真并发幂等测试不能用单事务 fixture**：必须用 `db_engine` 开两个独立 `AsyncSession` 并真实 commit；`tests/test_review_concurrency.py` 是范例。
 24. **浏览器验收用本机 Chrome**：`npx playwright install chromium` 被网络阻断时，用 `chromium.launch({ channel: "chrome" })`；关键控件加 `data-testid`，避免 PowerShell 管道破坏中文选择器。
+25. **看板金额用区间中点**：range 金额按 `(min+max)/2` 聚合，不是合同额；`amount_known_count` / `amount_unknown_count` 必须一起展示。
+26. **HR 接口不能复用业务指标**：`/dashboard/metrics` 需要 `OPPORTUNITY_READ`，HR 只有 `DASHBOARD_READ`，因此天然 403；不要给 HR 开业务指标权限。
+27. **Gold 评测要统计总量而不是字典 key**：同一字段 key 在多个 case 中重复，按 key 去重会把 30 条误算成 5 条；`evaluate_gold` 用计数器累计。
+28. **Replay 不是“重新调用模型”**：`ReplayProvider` 只返回 fixture 的 `raw_output`，不写 opportunities/history/tasks/outbox；测试对业务表做行数断言。
 
 ---
 
@@ -457,10 +478,11 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **145 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **153 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 12 个路由构建成功
-4. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
-5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
-6. 从第 8 节 P5 任务清单第 1 项开始
+4. `cd apps/api && ../../.venv/bin/python -m app.scripts.evaluate_gold` → 30 cases，100% / 100% / 100%
+5. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
+6. 读本文件 + 指南 V1.3 第 5、6、7、8 章
+7. 从第 8 节 P6 任务清单第 1 项开始
 
 有任何与前文描述不符的现象，优先怀疑环境而非代码——P0/P1/P2 的每一条都是有实测输出的。

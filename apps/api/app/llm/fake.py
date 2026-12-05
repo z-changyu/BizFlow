@@ -18,6 +18,7 @@ class FakeProvider:
         self._usages = list(usages or [])
         self.calls: list[dict[str, Any]] = []
         self.usage: list[LLMUsage] = []
+        self.call_log: list[dict[str, Any]] = []
 
     def _record_usage(self) -> None:
         if self._usages:
@@ -38,6 +39,17 @@ class FakeProvider:
         if isinstance(item, Exception):
             raise item
         self._record_usage()
+        self.call_log.append(
+            {
+                "messages": messages,
+                "json_schema": json_schema,
+                "model": model,
+                "raw_output": item,
+                "usage": (
+                    self.usage[-1].to_dict() if self.usage else None
+                ),
+            }
+        )
         return item
 
     async def generate_text(

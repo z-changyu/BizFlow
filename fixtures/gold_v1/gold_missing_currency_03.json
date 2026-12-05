@@ -1,0 +1,159 @@
+{
+  "case_id": "gold_missing_currency_03",
+  "fixture_version": 1,
+  "input": {
+    "customer": {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "云帆能源"
+    },
+    "visit": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "visit_at": "2026-12-05T10:00:00+08:00",
+      "primary_contact_name": null
+    },
+    "attachments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "filename": "notes.pdf",
+        "pages": [
+          {
+            "page_no": 1,
+            "text": "客户确认需求。"
+          }
+        ],
+        "blocks": []
+      }
+    ],
+    "pages": [
+      {
+        "attachment_id": "00000000-0000-0000-0000-000000000001",
+        "page_no": 1,
+        "text": "客户确认需求。"
+      }
+    ],
+    "blocks": [],
+    "context_truncated": false
+  },
+  "raw_output": {
+    "customer_name": "云帆能源",
+    "customer_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "contact_name": null,
+    "contact_evidence": null,
+    "stage_code": "needs_confirmed",
+    "stage_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "amount": {
+      "mode": "single",
+      "value": "2100000",
+      "currency": null,
+      "is_estimate": true,
+      "input_unit": "ten_thousand",
+      "source_text": "2100000 元"
+    },
+    "amount_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "expected_close": {
+      "start": "2029-01-01",
+      "end": "2029-01-31",
+      "precision": "month",
+      "source_text": "2029 年 1 月",
+      "anchor_date": "2026-12-05"
+    },
+    "close_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "tasks": [
+      {
+        "title": "安排下一步沟通",
+        "due_at": "2026-12-20T10:00:00+08:00",
+        "priority": "normal",
+        "evidence": {
+          "attachment_id": "00000000-0000-0000-0000-000000000001",
+          "locator_type": "page",
+          "locator": {
+            "page_no": 1
+          },
+          "source_text": "客户确认需求，预算与签约计划见纪要。"
+        }
+      }
+    ],
+    "summary": "客户确认需求，进入下一阶段。",
+    "warnings": []
+  },
+  "expected": {
+    "fields": [
+      {
+        "key": "customer.customer_name",
+        "new_value": "云帆能源",
+        "validation_errors": []
+      },
+      {
+        "key": "stage.stage_code",
+        "new_value": "needs_confirmed",
+        "validation_errors": []
+      },
+      {
+        "key": "amount.amount_group",
+        "new_value": null,
+        "validation_errors": [
+          "金额缺少币种"
+        ]
+      },
+      {
+        "key": "expected_close.expected_close_group",
+        "new_value": {
+          "start": "2029-01-01",
+          "end": "2029-01-31",
+          "precision": "month",
+          "source_text": "2029 年 1 月",
+          "anchor_date": "2026-12-05"
+        },
+        "validation_errors": []
+      }
+    ],
+    "evidence": {
+      "customer.customer_name": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "stage.stage_code": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "amount.amount_group": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "expected_close.expected_close_group": {
+        "locator_type": "page",
+        "page_no": 1
+      }
+    },
+    "task_count": 1,
+    "customer_candidates": 1
+  }
+}

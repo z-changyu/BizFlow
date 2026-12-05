@@ -1,0 +1,80 @@
+{
+  "case_id": "gold_missing_evidence_02",
+  "fixture_version": 1,
+  "input": {
+    "customer": {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "远山制造"
+    },
+    "visit": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "visit_at": "2026-12-05T10:00:00+08:00",
+      "primary_contact_name": null
+    },
+    "attachments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "filename": "notes.pdf",
+        "pages": [
+          {
+            "page_no": 1,
+            "text": "客户确认需求。"
+          }
+        ],
+        "blocks": []
+      }
+    ],
+    "pages": [
+      {
+        "attachment_id": "00000000-0000-0000-0000-000000000001",
+        "page_no": 1,
+        "text": "客户确认需求。"
+      }
+    ],
+    "blocks": [],
+    "context_truncated": false
+  },
+  "raw_output": {
+    "customer_name": "远山制造",
+    "customer_evidence": null,
+    "contact_name": null,
+    "contact_evidence": null,
+    "stage_code": "needs_confirmed",
+    "stage_evidence": null,
+    "amount": null,
+    "amount_evidence": null,
+    "expected_close": null,
+    "close_evidence": null,
+    "tasks": [
+      {
+        "title": "安排下一步沟通",
+        "due_at": "2026-12-20T10:00:00+08:00",
+        "priority": "normal",
+        "evidence": null
+      }
+    ],
+    "summary": "客户确认需求，进入下一阶段。",
+    "warnings": []
+  },
+  "expected": {
+    "fields": [
+      {
+        "key": "customer.customer_name",
+        "new_value": "远山制造",
+        "validation_errors": [
+          "缺少证据"
+        ]
+      },
+      {
+        "key": "stage.stage_code",
+        "new_value": "needs_confirmed",
+        "validation_errors": [
+          "缺少证据"
+        ]
+      }
+    ],
+    "evidence": {},
+    "task_count": 1,
+    "customer_candidates": 1
+  }
+}

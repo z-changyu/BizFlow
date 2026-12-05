@@ -63,6 +63,7 @@ class LLMOutputError(LLMError):
 
 class LLMProvider(Protocol):
     usage: list[LLMUsage]
+    call_log: list[dict[str, Any]]
 
     async def generate_structured(
         self,

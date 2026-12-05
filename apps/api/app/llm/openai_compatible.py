@@ -67,6 +67,7 @@ class OpenAICompatibleProvider:
         self.supports_json_object = supports_json_object
         self._client = client
         self.usage: list[LLMUsage] = []
+        self.call_log: list[dict[str, Any]] = []
 
     @property
     def _url(self) -> str:
@@ -192,6 +193,17 @@ class OpenAICompatibleProvider:
             ) from exc
         if not isinstance(parsed, dict):
             raise LLMOutputError("模型输出不是 JSON 对象", raw=text[:2000])
+        self.call_log.append(
+            {
+                "messages": messages,
+                "json_schema": json_schema,
+                "model": payload["model"],
+                "raw_output": parsed,
+                "usage": (
+                    self.usage[-1].to_dict() if self.usage else None
+                ),
+            }
+        )
         return parsed
 
     async def generate_text(

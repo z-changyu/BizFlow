@@ -19,11 +19,17 @@ from app.agent.runs import (
 from app.api.deps import require_permission
 from app.db.session import SessionLocal, get_session
 from app.models import AgentEvent, AgentRun
-from app.schemas.agent import AgentRunOut
+from app.schemas.agent import (
+    AgentRunOut,
+    FixtureOut,
+    FixtureRequest,
+    ReplayRequest,
+)
 from app.schemas.review import ReviewRequest, ReviewResult
 from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.services.access import get_scoped_visit
+from app.services.fixtures import record_agent_run_fixture, replay_fixture
 from app.services.outbox import enqueue_notify_delivery
 from app.services.review import ReviewService
 
@@ -31,6 +37,7 @@ router = APIRouter(tags=["agent-runs"])
 agent_read = require_permission(PermissionKey.VISIT_READ)
 agent_write = require_permission(PermissionKey.VISIT_WRITE, csrf=True)
 review_write = require_permission(PermissionKey.OPPORTUNITY_WRITE, csrf=True)
+fixture_write = require_permission(PermissionKey.AUDIT_READ, csrf=True)
 
 
 def agent_run_out(run: AgentRun) -> AgentRunOut:
@@ -106,6 +113,35 @@ async def get_agent_run(
     db: AsyncSession = Depends(get_session),
 ) -> AgentRunOut:
     run = await get_scoped_agent_run(db, run_id, principal)
+    return agent_run_out(run)
+
+
+@router.post("/agent-runs/{run_id}/fixture", response_model=FixtureOut)
+async def record_fixture(
+    run_id: uuid.UUID,
+    payload: FixtureRequest | None = None,
+    principal: Principal = Depends(fixture_write),
+    db: AsyncSession = Depends(get_session),
+) -> FixtureOut:
+    result = await record_agent_run_fixture(
+        db, run_id, payload.fixture_id if payload else None
+    )
+    return FixtureOut(**result)
+
+
+@router.post("/visits/{visit_id}/replay", response_model=AgentRunOut)
+async def replay_visit(
+    visit_id: uuid.UUID,
+    payload: ReplayRequest,
+    principal: Principal = Depends(fixture_write),
+    db: AsyncSession = Depends(get_session),
+) -> AgentRunOut:
+    run = await replay_fixture(
+        db,
+        visit_id=visit_id,
+        fixture_id=payload.fixture_id,
+        principal=principal,
+    )
     return agent_run_out(run)
 
 

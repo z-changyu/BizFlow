@@ -53,6 +53,16 @@ cd apps/worker && ../../.venv/bin/python -m worker.smoke
 cd apps/api && ../../.venv/bin/pytest -q
 ```
 
+## P5 Gold Dataset
+
+```bash
+cd apps/api
+../../.venv/bin/python -m app.scripts.build_gold_fixtures
+../../.venv/bin/python -m app.scripts.evaluate_gold
+```
+
+评测输出字段准确率、Evidence 定位率、unknown 覆盖与重复副作用。评测不调用真实模型。
+
 ## 目录
 
 ```

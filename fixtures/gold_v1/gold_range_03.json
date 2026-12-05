@@ -1,0 +1,167 @@
+{
+  "case_id": "gold_range_03",
+  "fixture_version": 1,
+  "input": {
+    "customer": {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "云帆能源"
+    },
+    "visit": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "visit_at": "2026-12-05T10:00:00+08:00",
+      "primary_contact_name": null
+    },
+    "attachments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "filename": "notes.pdf",
+        "pages": [
+          {
+            "page_no": 1,
+            "text": "客户确认需求。"
+          }
+        ],
+        "blocks": []
+      }
+    ],
+    "pages": [
+      {
+        "attachment_id": "00000000-0000-0000-0000-000000000001",
+        "page_no": 1,
+        "text": "客户确认需求。"
+      }
+    ],
+    "blocks": [],
+    "context_truncated": false
+  },
+  "raw_output": {
+    "customer_name": "云帆能源",
+    "customer_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "contact_name": null,
+    "contact_evidence": null,
+    "stage_code": "needs_confirmed",
+    "stage_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "amount": {
+      "mode": "range",
+      "min_value": "2400000",
+      "max_value": "3000000",
+      "currency": "CNY",
+      "is_estimate": true,
+      "input_unit": "ten_thousand",
+      "source_text": "2400000-3000000 元"
+    },
+    "amount_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "expected_close": {
+      "start": "2029-01-01",
+      "end": "2029-03-31",
+      "precision": "quarter",
+      "source_text": "2029 年一季度",
+      "anchor_date": "2026-12-05"
+    },
+    "close_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "tasks": [
+      {
+        "title": "安排下一步沟通",
+        "due_at": "2026-12-20T10:00:00+08:00",
+        "priority": "normal",
+        "evidence": {
+          "attachment_id": "00000000-0000-0000-0000-000000000001",
+          "locator_type": "page",
+          "locator": {
+            "page_no": 1
+          },
+          "source_text": "客户确认需求，预算与签约计划见纪要。"
+        }
+      }
+    ],
+    "summary": "客户确认需求，进入下一阶段。",
+    "warnings": []
+  },
+  "expected": {
+    "fields": [
+      {
+        "key": "customer.customer_name",
+        "new_value": "云帆能源",
+        "validation_errors": []
+      },
+      {
+        "key": "stage.stage_code",
+        "new_value": "needs_confirmed",
+        "validation_errors": []
+      },
+      {
+        "key": "amount.amount_group",
+        "new_value": {
+          "mode": "range",
+          "value": null,
+          "min_value": "2400000.00",
+          "max_value": "3000000.00",
+          "currency": "CNY",
+          "is_estimate": true,
+          "input_unit": "ten_thousand",
+          "source_text": "2400000-3000000 元"
+        },
+        "validation_errors": []
+      },
+      {
+        "key": "expected_close.expected_close_group",
+        "new_value": {
+          "start": "2029-01-01",
+          "end": "2029-03-31",
+          "precision": "quarter",
+          "source_text": "2029 年一季度",
+          "anchor_date": "2026-12-05"
+        },
+        "validation_errors": []
+      }
+    ],
+    "evidence": {
+      "customer.customer_name": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "stage.stage_code": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "amount.amount_group": {
+        "locator_type": "page",
+        "page_no": 1
+      },
+      "expected_close.expected_close_group": {
+        "locator_type": "page",
+        "page_no": 1
+      }
+    },
+    "task_count": 1,
+    "customer_candidates": 1
+  }
+}

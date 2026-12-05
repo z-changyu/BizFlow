@@ -51,6 +51,7 @@ class AgentRun(Base):
     input_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     output_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     diff_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    llm_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     llm_usage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     llm_cost: Mapped[Decimal | None] = mapped_column(sa.Numeric(12, 4))
     llm_cost_currency: Mapped[str | None] = mapped_column(sa.CHAR(3))
