@@ -109,16 +109,19 @@ function confidenceTone(confidence: number): "emerald" | "amber" | "rose" {
 function locatorLabel(field: DiffField): string {
   const evidence = field.evidence;
   if (!evidence) return "无证据";
+  const source = evidence.attachment_id
+    ? `附件 ${evidence.attachment_id.slice(0, 8)}`
+    : "无附件";
   if (evidence.locator_type === "page") {
-    return `第 ${evidence.locator.page_no ?? "?"} 页`;
+    return `${source} · 第 ${evidence.locator.page_no ?? "?"} 页`;
   }
   if (evidence.locator_type === "paragraph") {
-    return `段落 ${Number(evidence.locator.paragraph_index ?? 0) + 1}`;
+    return `${source} · 段落 ${Number(evidence.locator.paragraph_index ?? 0) + 1}`;
   }
   if (evidence.locator_type === "table_cell") {
-    return `表格 ${evidence.locator.table_index ?? 0} / ${evidence.locator.row_index ?? 0} / ${evidence.locator.column_index ?? 0}`;
+    return `${source} · 表格 ${evidence.locator.table_index ?? 0} / ${evidence.locator.row_index ?? 0} / ${evidence.locator.column_index ?? 0}`;
   }
-  return evidence.locator_type ?? "证据";
+  return `${source} · ${evidence.locator_type ?? "证据"}`;
 }
 
 export default function AgentRunReviewPage() {
