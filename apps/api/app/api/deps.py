@@ -64,11 +64,11 @@ async def require_csrf(
     return current
 
 
-def require_permission(permission: PermissionKey | str):
+def require_permission(permission: PermissionKey | str, *, csrf: bool = False):
     key = str(permission)
 
     async def dependency(
-        current: CurrentUser = Depends(get_current_user),
+        current: CurrentUser = Depends(require_csrf if csrf else get_current_user),
         db: AsyncSession = Depends(get_session),
     ) -> Principal:
         row = await db.get(RolePermission, (current.role_id, key))

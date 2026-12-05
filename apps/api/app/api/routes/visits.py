@@ -1,0 +1,110 @@
+"""Visit CRUD, scoped by owner and team."""
+
+import uuid
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_permission
+from app.db.session import get_session
+from app.domain.enums import VisitStatus
+from app.domain.errors import FieldGroupValidationError
+from app.models import Visit
+from app.schemas.visit import VisitCreate, VisitOut, VisitUpdate
+from app.security.principal import Principal
+from app.security.rbac import PermissionKey
+from app.security.scope import build_scope_filter
+from app.services.access import get_scoped_contact, get_scoped_customer, get_scoped_visit
+
+router = APIRouter(prefix="/visits", tags=["visits"])
+visit_read = require_permission(PermissionKey.VISIT_READ)
+visit_write = require_permission(PermissionKey.VISIT_WRITE, csrf=True)
+
+
+@router.get("", response_model=list[VisitOut])
+async def list_visits(
+    customer_id: uuid.UUID | None = Query(None),
+    status: VisitStatus | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    principal: Principal = Depends(visit_read),
+    db: AsyncSession = Depends(get_session),
+) -> list[Visit]:
+    stmt = (
+        select(Visit)
+        .order_by(Visit.visit_at.desc(), Visit.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    predicate = build_scope_filter(
+        owner_column=Visit.owner_user_id,
+        team_column=Visit.team_id,
+        principal=principal,
+    )
+    if predicate is not None:
+        stmt = stmt.where(predicate)
+    if customer_id is not None:
+        stmt = stmt.where(Visit.customer_id == customer_id)
+    if status is not None:
+        stmt = stmt.where(Visit.status == status.value)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+@router.post("", response_model=VisitOut, status_code=201)
+async def create_visit(
+    payload: VisitCreate,
+    principal: Principal = Depends(visit_write),
+    db: AsyncSession = Depends(get_session),
+) -> Visit:
+    customer = await get_scoped_customer(db, payload.customer_id, principal)
+    if payload.primary_contact_id is not None:
+        contact = await get_scoped_contact(db, payload.primary_contact_id, principal)
+        if contact.customer_id != customer.id:
+            raise FieldGroupValidationError("联系人不属于该客户")
+
+    visit = Visit(
+        customer_id=customer.id,
+        primary_contact_id=payload.primary_contact_id,
+        owner_user_id=principal.user.id,
+        team_id=principal.user.team_id,
+        visit_at=payload.visit_at,
+        raw_notes=payload.raw_notes,
+        status=payload.status.value,
+    )
+    db.add(visit)
+    await db.commit()
+    return visit
+
+
+@router.get("/{visit_id}", response_model=VisitOut)
+async def get_visit(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(visit_read),
+    db: AsyncSession = Depends(get_session),
+) -> Visit:
+    return await get_scoped_visit(db, visit_id, principal)
+
+
+@router.patch("/{visit_id}", response_model=VisitOut)
+async def update_visit(
+    visit_id: uuid.UUID,
+    payload: VisitUpdate,
+    principal: Principal = Depends(visit_write),
+    db: AsyncSession = Depends(get_session),
+) -> Visit:
+    visit = await get_scoped_visit(db, visit_id, principal)
+    updates = payload.model_dump(exclude_unset=True)
+    if "status" in updates and updates["status"] is not None:
+        updates["status"] = updates["status"].value
+    if "primary_contact_id" in updates and updates["primary_contact_id"] is not None:
+        contact = await get_scoped_contact(
+            db, updates["primary_contact_id"], principal
+        )
+        if contact.customer_id != visit.customer_id:
+            raise FieldGroupValidationError("联系人不属于该客户")
+
+    for key, value in updates.items():
+        setattr(visit, key, value)
+    await db.commit()
+    return visit

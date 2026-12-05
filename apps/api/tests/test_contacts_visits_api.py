@@ -1,0 +1,180 @@
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import Team
+from tests.helpers import auth_headers, create_user, login, seed_role
+
+
+async def test_contact_create_list_and_update(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    headers = auth_headers(await login(client, sales.email))
+
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=headers
+    )
+    customer_id = customer.json()["id"]
+
+    created = await client.post(
+        "/api/contacts",
+        json={
+            "customer_id": customer_id,
+            "name": "张三",
+            "email": "zhang@example.com",
+            "title": "技术负责人",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    contact_id = created.json()["id"]
+    assert created.json()["customer_id"] == customer_id
+
+    listed = await client.get(f"/api/contacts?customer_id={customer_id}")
+    assert listed.status_code == 200
+    assert [item["name"] for item in listed.json()] == ["张三"]
+
+    updated = await client.patch(
+        f"/api/contacts/{contact_id}",
+        json={"title": "采购经理"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "采购经理"
+
+
+async def test_visit_create_list_and_update(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    headers = auth_headers(await login(client, sales.email))
+
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=headers
+    )
+    customer_id = customer.json()["id"]
+    contact = await client.post(
+        "/api/contacts",
+        json={"customer_id": customer_id, "name": "张三"},
+        headers=headers,
+    )
+    contact_id = contact.json()["id"]
+
+    created = await client.post(
+        "/api/visits",
+        json={
+            "customer_id": customer_id,
+            "primary_contact_id": contact_id,
+            "visit_at": "2026-12-05T10:00:00+08:00",
+            "raw_notes": "初次拜访",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    visit_id = created.json()["id"]
+    assert created.json()["status"] == "planned"
+    assert created.json()["owner_user_id"] == str(sales.id)
+
+    updated = await client.patch(
+        f"/api/visits/{visit_id}",
+        json={"status": "completed"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["status"] == "completed"
+
+    listed = await client.get(f"/api/visits?customer_id={customer_id}")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [visit_id]
+
+
+async def test_visit_rejects_contact_from_another_customer(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    headers = auth_headers(await login(client, sales.email))
+
+    customer_a = await client.post(
+        "/api/customers", json={"name": "客户 A"}, headers=headers
+    )
+    customer_b = await client.post(
+        "/api/customers", json={"name": "客户 B"}, headers=headers
+    )
+    contact_b = await client.post(
+        "/api/contacts",
+        json={"customer_id": customer_b.json()["id"], "name": "B 联系人"},
+        headers=headers,
+    )
+
+    response = await client.post(
+        "/api/visits",
+        json={
+            "customer_id": customer_a.json()["id"],
+            "primary_contact_id": contact_b.json()["id"],
+            "visit_at": "2026-12-05T10:00:00+08:00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_failed"
+
+
+async def test_visit_requires_timezone(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    headers = auth_headers(await login(client, sales.email))
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=headers
+    )
+
+    response = await client.post(
+        "/api/visits",
+        json={
+            "customer_id": customer.json()["id"],
+            "visit_at": "2026-12-05T10:00:00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+async def test_contact_hidden_across_teams(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "sales")
+    sales = await create_user(
+        db_session, email="sales@test.dev", role_code="sales", team_id=org["east"].id
+    )
+    other = await create_user(
+        db_session, email="other@test.dev", role_code="sales", team_id=org["north"].id
+    )
+
+    sales_headers = auth_headers(await login(client, sales.email))
+    customer = await client.post(
+        "/api/customers", json={"name": "客户"}, headers=sales_headers
+    )
+    contact = await client.post(
+        "/api/contacts",
+        json={"customer_id": customer.json()["id"], "name": "张三"},
+        headers=sales_headers,
+    )
+
+    await login(client, other.email)
+    response = await client.get(f"/api/contacts/{contact.json()['id']}")
+
+    assert response.status_code == 404

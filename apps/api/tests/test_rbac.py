@@ -1,4 +1,3 @@
-import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,14 +11,6 @@ from tests.helpers import (
     grant_permission,
     login,
 )
-
-
-@pytest_asyncio.fixture
-async def org(db_session: AsyncSession) -> dict[str, Team]:
-    root = await create_team(db_session, "销售部")
-    east = await create_team(db_session, "华东组", root)
-    north = await create_team(db_session, "华北组", root)
-    return {"root": root, "east": east, "north": north}
 
 
 async def visible_names(client: AsyncClient) -> set[str]:

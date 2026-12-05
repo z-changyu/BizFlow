@@ -18,9 +18,13 @@ class FieldGroupValidationError(DomainError):
     code = "validation_failed"
 
 
-class OpportunityNotFoundError(DomainError):
+class EntityNotFoundError(DomainError):
     status_code = 404
     code = "not_found"
+
+
+class OpportunityNotFoundError(EntityNotFoundError):
+    pass
 
 
 class VersionConflictError(DomainError):

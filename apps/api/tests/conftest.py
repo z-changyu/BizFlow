@@ -13,6 +13,8 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
+from app.models import Team
+from tests.helpers import create_team
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",
@@ -67,3 +69,11 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
             yield http_client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def org(db_session: AsyncSession) -> dict[str, Team]:
+    root = await create_team(db_session, "销售部")
+    east = await create_team(db_session, "华东组", root)
+    north = await create_team(db_session, "华北组", root)
+    return {"root": root, "east": east, "north": north}

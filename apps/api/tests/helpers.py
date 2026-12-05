@@ -4,6 +4,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models import (
     Customer,
     Opportunity,
@@ -16,7 +17,7 @@ from app.models import (
 )
 from app.security.passwords import hash_password
 from app.security.principal import CurrentUser, Principal
-from app.security.rbac import PermissionKey, ScopeType
+from app.security.rbac import ROLE_PERMISSIONS, PermissionKey, ScopeType
 
 ORIGIN = {"Origin": "http://localhost:3000"}
 
@@ -147,6 +148,18 @@ async def login(client: AsyncClient, email: str, password: str = "Secret123!") -
     )
 
 
+def auth_headers(login_response: Response) -> dict[str, str]:
+    token = login_response.json()["csrf_token"]
+    return {**ORIGIN, settings.csrf_header_name: token}
+
+
 async def get_session_row(db: AsyncSession, user_id: uuid.UUID) -> UserSession:
     stmt = select(UserSession).where(UserSession.user_id == user_id)
     return (await db.execute(stmt)).scalar_one()
+
+
+async def seed_role(db: AsyncSession, code: str) -> Role:
+    role = await create_role(db, code)
+    for key, scope in ROLE_PERMISSIONS.get(code, {}).items():
+        await grant_permission(db, role, key, scope)
+    return role
