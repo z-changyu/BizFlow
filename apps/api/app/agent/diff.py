@@ -35,6 +35,26 @@ def normalize_amount(raw: RawAmount | None) -> tuple[dict[str, Any] | None, list
             mode = "single"
         else:
             mode = "unknown"
+    if mode == "unknown":
+        if any(
+            item is not None
+            for item in (
+                raw.value,
+                raw.min_value,
+                raw.max_value,
+                raw.currency,
+                raw.is_estimate,
+            )
+        ):
+            return None, ["金额缺少币种或模式不明确，请人工确认"]
+        return (
+            AmountGroup(
+                mode="unknown",
+                input_unit=raw.input_unit,
+                source_text=raw.source_text,
+            ).to_snapshot(),
+            [],
+        )
     if mode in ("single", "range") and not raw.currency:
         return None, ["金额缺少币种"]
     if mode in ("single", "range") and raw.is_estimate is None:

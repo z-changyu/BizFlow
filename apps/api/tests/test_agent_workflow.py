@@ -9,8 +9,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.diff import normalize_amount
 from app.agent.runner import execute_agent_run
 from app.agent.runs import create_agent_run
+from app.agent.schemas import RawAmount
 from app.core.config import settings
 from app.llm.base import LLMRequestError, LLMUsage
 from app.llm.fake import FakeProvider
@@ -43,6 +45,20 @@ BUSINESS_MODELS = (
     OpportunityFieldProvenance,
     FollowupTask,
 )
+
+
+def test_unknown_amount_with_value_is_blocked() -> None:
+    snapshot, errors = normalize_amount(
+        RawAmount(
+            mode="unknown",
+            value="800000",
+            is_estimate=True,
+            input_unit="万",
+            source_text="预算约 80 万",
+        )
+    )
+    assert snapshot is None
+    assert errors == ["金额缺少币种或模式不明确，请人工确认"]
 
 
 async def _seed_agent_env(db: AsyncSession, org: dict[str, Team]) -> dict[str, Any]:

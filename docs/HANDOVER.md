@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker、AI Diff 审阅页和 LLM token/费用记录全部落地。后端 **135 个测试通过**，前端 11 个路由构建成功。真实火山方舟 DeepSeek 调用尚未验证：`.env` 的 `LLM_API_KEY` 与 `LLM_MODEL` 仍为空。**下一步 P5 看板、Fixture 与量化评测。**
+P4 已完成：Review API、全局幂等、单事务业务写入、Outbox、notify-worker、AI Diff 审阅页和 LLM token/费用记录全部落地。后端 **136 个测试通过**，前端 11 个路由构建成功。真实火山方舟 `deepseek-v4-1-flash-261017` 已验证：单次 AgentRun 2960 输入 / 1112 输出 tokens，费用 ¥0.0148（2/8 元每百万高峰价）。**下一步 P5 看板、Fixture 与量化评测。**
 
 ---
 
@@ -148,7 +148,7 @@ LLM_COST_CURRENCY=CNY
 | agent-worker | `tests/test_agent_worker.py` | 正常完成；Provider 配置失败落 `failed` |
 | 迁移 | `0005_agent_runs` + `alembic check` | agent_runs / agent_events / extraction_evidences，无 drift |
 | 全量测试 | `pytest -q` | **121 passed** |
-| 真实模型 | 火山方舟 smoke | **阻塞**：`.env` 的 `LLM_API_KEY` / `LLM_MODEL` 为空 |
+| 真实模型 | 火山方舟 `deepseek-v4-1-flash-261017` | **已验证**：单次 AgentRun 2960 输入 / 1112 输出 tokens，¥0.0148（2/8 高峰价） |
 
 ### 4.5 P4
 
@@ -163,7 +163,7 @@ LLM_COST_CURRENCY=CNY
 | Token/费用 | `tests/test_agent_workflow.py` | 按 Run 累计输入/输出 token；按配置单价计算费用；失败与重试也记录 |
 | 前端 | `pnpm --filter web build` | 11 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications` |
 | 迁移 | `0006_review_outbox` + `0007_agent_usage` + `alembic check` | idempotency_records / outbox_events / notifications / agent_runs 费用列，无 drift |
-| 全量测试 | `pytest -q` | **135 passed** |
+| 全量测试 | `pytest -q` | **136 passed** |
 
 ### 4.6 迁移链
 
@@ -218,7 +218,7 @@ bizflow/
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox
 │   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007
-│   └── tests/                       135 个测试
+│   └── tests/                       136 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox 已接入
 ├── apps/web/
 │   ├── app/
@@ -445,7 +445,7 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **135 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **136 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 11 个路由构建成功
 4. 起后端、parse-worker、agent-worker、notify-worker 和前端；浏览器打开 `http://localhost:3000`，用 `sales@bizflow.dev / Sales123!` 登录
 5. 读本文件 + 指南 V1.3 第 5、6、7、8 章
