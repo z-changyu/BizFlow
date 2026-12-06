@@ -495,6 +495,9 @@ class ReviewService:
                 "changed_groups": changed_groups,
                 "task_ids": [str(item) for item in task_ids],
                 "comment": payload.comment,
+                "submitted_changes": payload.model_dump(
+                    mode="json", exclude_none=True
+                ),
             },
         )
 

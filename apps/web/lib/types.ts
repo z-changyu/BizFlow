@@ -136,6 +136,33 @@ export interface UserSummary {
   team_id: string | null;
 }
 
+export interface Team {
+  id: string;
+  name: string;
+  parent_team_id: string | null;
+  manager_user_id: string | null;
+  member_count: number;
+}
+
+export interface Role {
+  id: string;
+  role_code: string;
+  name: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  before_snapshot: Record<string, unknown> | null;
+  after_snapshot: Record<string, unknown> | null;
+  request_id: string | null;
+  created_at: string;
+}
+
 export interface DashboardOverview {
   customer_count: number;
   visit_count: number;

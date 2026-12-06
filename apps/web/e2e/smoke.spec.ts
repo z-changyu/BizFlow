@@ -37,3 +37,13 @@ test("sales can open the visit list", async ({ page }) => {
   await page.goto("/visits");
   await expect(page.getByRole("heading", { name: /拜访/ })).toBeVisible();
 });
+
+test("admin sees users, teams and audit", async ({ page }) => {
+  await login(page, "admin@bizflow.dev", "Admin123!");
+  await page.goto("/admin");
+  await expect(page.getByTestId("admin-page")).toBeVisible();
+  await expect(page.getByText("用户角色与团队")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "最近审计" }),
+  ).toBeVisible();
+});

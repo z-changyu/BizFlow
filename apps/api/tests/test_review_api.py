@@ -169,6 +169,14 @@ async def test_approve_is_idempotent_and_writes_everything(
         )
     ).scalars().all()
     assert "agent_review.approve" in audit_actions
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.entity_id == run.id,
+            AuditLog.action == "agent_review.approve",
+        )
+    )
+    assert audit is not None
+    assert "submitted_changes" in audit.after_snapshot
 
     counts_before = {
         "history": await _count(db_session, OpportunityHistory),

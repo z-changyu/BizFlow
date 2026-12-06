@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     extraction_auto_approve_enabled: bool = False
     visit_progress_window_days: int = 14
     visit_stale_days: int = 30
+    notify_webhook_url: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
 
     fixture_dir: str = "./fixtures"
     fixture_default_id: str = "visit_basic_v1"

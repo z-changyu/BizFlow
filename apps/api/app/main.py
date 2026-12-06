@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.api.routes import (
     agent_runs,
     attachments,
+    audit,
     auth,
     contacts,
     customers,
@@ -15,6 +16,7 @@ from app.api.routes import (
     opportunities,
     outbox,
     tasks,
+    teams,
     users,
     visits,
 )
@@ -43,6 +45,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     app.include_router(agent_runs.router, prefix="/api")
     app.include_router(attachments.router, prefix="/api")
+    app.include_router(audit.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(contacts.router, prefix="/api")
     app.include_router(customers.router, prefix="/api")
@@ -52,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(opportunities.router, prefix="/api")
     app.include_router(outbox.router, prefix="/api")
     app.include_router(tasks.router, prefix="/api")
+    app.include_router(teams.router, prefix="/api")
     app.include_router(users.router, prefix="/api")
     app.include_router(visits.router, prefix="/api")
     register_exception_handlers(app)

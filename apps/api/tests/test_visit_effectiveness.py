@@ -3,9 +3,17 @@
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import OpportunityHistory, OpportunityStageEvent, Team, Visit
+from app.models import (
+    AuditLog,
+    FollowupTask,
+    OpportunityHistory,
+    OpportunityStageEvent,
+    Team,
+    Visit,
+)
 from app.security.rbac import ScopeType
 from app.services.visit_effectiveness import visit_effectiveness
 from tests.helpers import (
@@ -175,3 +183,63 @@ async def test_visit_effectiveness_filters_by_industry(
     )
     assert response.status_code == 200
     assert response.json()["summary"]["completed_visits"] == 0
+
+
+async def test_no_progress_followup_tasks_are_idempotent(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    first = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks?days=90",
+        headers=headers,
+    )
+    assert first.status_code == 200
+    assert first.json()["created"] == 1
+    task = await db_session.scalar(
+        select(FollowupTask).where(
+            FollowupTask.title.like("跟进「无进展客户%")
+        )
+    )
+    assert task is not None
+    assert task.priority == "high"
+
+    second = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks?days=90",
+        headers=headers,
+    )
+    assert second.status_code == 200
+    assert second.json()["created"] == 0
+    assert second.json()["skipped"] == 1
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "visit_effectiveness.tasks_created"
+        )
+    )
+    assert audit is not None
+
+
+async def test_visit_effectiveness_csv_export(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness/export?days=90",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    text = response.content.decode("utf-8-sig")
+    assert "customer,opportunity,owner,team" in text
+    assert "无进展客户" in text
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "visit_effectiveness.export"
+        )
+    )
+    assert audit is not None

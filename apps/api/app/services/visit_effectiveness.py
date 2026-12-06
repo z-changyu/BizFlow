@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models import (
     Customer,
+    FollowupTask,
     Opportunity,
     OpportunityHistory,
     OpportunityStageEvent,
@@ -22,6 +23,7 @@ from app.schemas.dashboard import (
     VisitDataQuality,
     VisitEffectiveness,
     VisitEffectivenessSummary,
+    VisitFollowupTaskResult,
     VisitPersonMetric,
     VisitRepeatGroup,
     VisitSegmentMetric,
@@ -29,6 +31,7 @@ from app.schemas.dashboard import (
 )
 from app.security.principal import Principal
 from app.security.scope import build_scope_filter
+from app.services.audit import write_audit
 
 DEFINITION_VERSION = "visit-effectiveness-v1"
 HR_MIN_EVENTS = 3
@@ -585,4 +588,71 @@ async def visit_effectiveness(
         repeat_groups=visible_repeat_groups,
         data_quality=data_quality,
         suppressed_team_count=suppressed_team_count,
+    )
+
+
+async def create_no_progress_tasks(
+    db: AsyncSession,
+    principal: Principal,
+    days: int,
+    *,
+    team_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
+    industry: str | None = None,
+) -> VisitFollowupTaskResult:
+    result = await visit_effectiveness(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+    )
+    created_ids: list[uuid.UUID] = []
+    skipped = 0
+    now = datetime.now(UTC)
+    for group in result.repeat_groups:
+        if group.progressed:
+            continue
+        key = f"visit-effectiveness:{group.last_visit_id}"
+        existing = await db.scalar(
+            select(FollowupTask.id).where(
+                FollowupTask.idempotency_key == key
+            )
+        )
+        if existing is not None:
+            skipped += 1
+            continue
+        label = group.opportunity_name or group.customer_name
+        task = FollowupTask(
+            opportunity_id=group.opportunity_id,
+            visit_id=group.last_visit_id,
+            assignee_id=group.owner_user_id or principal.user.id,
+            created_by=principal.user.id,
+            due_at=now + timedelta(days=3),
+            title=f"跟进「{label}」：重复拜访无进展",
+            status="open",
+            priority="high",
+            idempotency_key=key,
+        )
+        db.add(task)
+        await db.flush()
+        created_ids.append(task.id)
+    if created_ids:
+        await write_audit(
+            db,
+            actor_user_id=principal.user.id,
+            action="visit_effectiveness.tasks_created",
+            entity_type="dashboard",
+            after_snapshot={
+                "days": days,
+                "created": len(created_ids),
+                "task_ids": [str(item) for item in created_ids],
+            },
+        )
+        await db.commit()
+    return VisitFollowupTaskResult(
+        created=len(created_ids),
+        skipped=skipped,
+        task_ids=created_ids,
     )

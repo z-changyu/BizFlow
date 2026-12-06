@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。P7 新增拜访效能：拜访关联商机、目的/方式、重复拜访推动率、无进展预警和数据质量卡。后端 **172 个测试通过**，前端 12 个路由构建成功，Playwright 3 条主路径通过。P6/P7 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
+P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。P7 新增拜访效能：拜访关联商机、目的/方式、重复拜访推动率、无进展预警、历史回填、自动跟进、CSV 和数据质量卡；管理后台补用户角色/团队、团队 CRUD 与审计页。后端 **177 个测试通过**，前端 13 个路由构建成功，Playwright 4 条主路径通过。真实 LLM 冒烟 1 次（229 tokens）和真实 OCR 冒烟通过，未写入 AgentRun；累计记录费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
 
 ---
 
@@ -165,9 +165,9 @@ LLM_COST_CURRENCY=CNY
 | Outbox | `tests/test_outbox_worker.py`、`tests/test_outbox_api.py` | 成功投递一次、重复消费去重、失败退避、dead-letter 重试 |
 | 通知 | `tests/test_review_api.py` | 列表、未读数、标记已读、跨用户隔离 |
 | Token/费用 | `tests/test_agent_workflow.py`、`test_agent_run_api_returns_usage_and_cost` | 按 Run 累计 token；按单价计算费用；API 返回 usage/cost |
-| 前端 | `pnpm --filter web build` | 12 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
+| 前端 | `pnpm --filter web build` | 13 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
 | 迁移 | `0006` + `0007` + `0008` + `alembic check` | 幂等/Outbox/通知/费用/幂等 TTL，无 drift |
-| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **172 passed** |
+| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **177 passed** |
 
 ### 4.6 P5
 
@@ -182,7 +182,7 @@ LLM_COST_CURRENCY=CNY
 | Gold Dataset | `fixtures/gold_v1/` + `test_gold_eval.py` | 42 条；字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100% |
 | 人工基线 | `test_hr_can_record_baseline_and_business_can_read` | 交接次数、拜访到商机更新时间、HR 周报耗时；HR 写入，业务只读 |
 | 迁移 | `0009` + `0010` + `alembic check` | `agent_runs.llm_calls`、`metric_baselines`，无 drift |
-| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **172 passed** |
+| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **177 passed** |
 
 ### 4.7 P6
 
@@ -207,7 +207,7 @@ LLM_COST_CURRENCY=CNY
 | 演示数据 | `seed_demo.py`、`reset_demo.py` | 6 客户、12 拜访、10 商机、8 任务、4 附件、3 基线；demo 重置 |
 | 演示视频 | `docs/demo/bizflow-demo.webm` | 3 分 30 秒，带字幕，无旁白 |
 | 交付文档 | `docs/P6_DEMO.md` | 视频、DoD、Docker 命令 |
-| 全量测试 | `pytest -q` | **172 passed** |
+| 全量测试 | `pytest -q` | **177 passed** |
 
 ### 4.8 P7 拜访效能
 
@@ -220,16 +220,29 @@ LLM_COST_CURRENCY=CNY
 | 进展口径 | `OpportunityStageEvent` + `OpportunityHistory` | 只认已确认阶段/金额/签约时间变化；无 `source_visit_id` 时按时间窗口归因 |
 | 权限 | `test_visit_effectiveness.py` | 复用 owner/team scope；HR 只返回团队聚合，隐藏人员/客户明细 |
 | UI | `visit-effectiveness-panel.tsx`、`smoke.spec.ts` | KPI、漏斗、人效散点、团队表、重复拜访明细、数据质量卡 |
-| 全量测试 | `pytest -q` | **172 passed** |
+| 数据治理 | `backfill_visit_links.py`、`test_backfill_visit_links.py` | 仅当客户唯一商机时回填；多商机不猜 |
+| 运营闭环 | `create_no_progress_tasks`、`test_visit_effectiveness.py` | 无进展组一键生成跟进任务，幂等去重 |
+| 导出 | `/api/dashboard/visit-effectiveness/export` | 重复拜访明细 CSV + 审计 |
+| 全量测试 | `pytest -q` | **177 passed** |
 
 已知限制：
 
-- 历史拜访的 `opportunity_id/purpose/method` 为空，不回填、不猜测；先作为数据质量暴露。
+- 历史拜访的 `opportunity_id/purpose/method` 为空时，只对“客户唯一商机”做回填；多商机不猜，继续作为数据质量暴露。
 - 一次拜访目前只关联一个主商机；多商机场景后续加 `visit_opportunities` 关联表。
-- 无进展重复拜访暂不自动生成跟进任务，先做识别和人工处理。
-- 拜访效能暂未做 CSV 导出；先复用页面筛选和 HR 导出。
+- 无进展跟进任务按最近一次拜访生成，默认 3 天到期，仍需人工调整负责人和截止时间。
+- 无 `source_visit_id` 的进展按时间窗口归因，严格归因依赖 Review 写入。
 
-### 4.9 迁移链
+### 4.9 管理后台与通知
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| 用户角色/团队 | `PATCH /api/users/{id}`、`test_user_admin.py` | 管理员修改角色/团队并写 `user.role_team.update` 审计 |
+| 团队 CRUD | `teams.py`、`test_admin_api.py` | 列表/新增/更新/删除；有成员或下级团队返回 409 |
+| 审计页 | `/api/audit-logs`、`/admin` | 最近 100 条动作、操作者、实体、时间 |
+| 通知渠道 | `notify.py` | 站内信 + 可选 Webhook/SMTP；外部失败只记录日志，不回滚站内信 |
+| 真实冒烟 | `llm_smoke.py`、`ocr_smoke.py` | LLM 229 tokens；OCR 识别 18 字中文，均通过 |
+
+### 4.10 迁移链
 
 ```
 0001  初始 14 张表
@@ -246,7 +259,7 @@ LLM_COST_CURRENCY=CNY
 0012  visits.opportunity_id + purpose + method
 ```
 
-### 4.10 演示账号
+### 4.11 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -287,7 +300,7 @@ bizflow/
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox、dashboard、fixtures
 │   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008 / 0009 / 0010
-│   └── tests/                       172 个测试
+│   └── tests/                       177 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox / cleanup_idempotency
 ├── apps/web/
 │   ├── app/
@@ -356,17 +369,17 @@ bizflow/
 3. **HR 明细视图存在产品矛盾**：V1.3 允许 HR 看商机编号/负责人/阶段但禁止客户名称，这样的明细没有业务意义。需要二选一（纯聚合，或允许客户名但禁联系人/金额/原文）。P1 选择了纯聚合。
 4. **评测缺“覆盖率下限”**：只有准确率阈值时，全部输出 `unknown` 也能达标。需要补非 unknown 字段覆盖率 ≥ 60–70%。
 5. **`opportunity_history` 用 JSONB 快照后不可按字段 SQL 查询**：按字段统计要在应用层展开，或补冗余标量列。
-6. **客户/商机删除接口未实现**：拜访已软删；客户/商机仍只能创建和更新。补删除时要决定级联软删规则。
+6. **删除没有回收站**：客户/联系人/商机已软删，任务用取消；仍缺恢复、彻底删除和保留期策略。
 7. **软删拜访的附件**：P2 已确认不物理删除附件和解析文本；附件查询通过 visit 的 `deleted_at` 过滤，磁盘文件保留。后续需要补附件清理/归档策略。
 8. **前端分页**：当前列表统一 `limit=200`，数据量大后需要分页或虚拟滚动。
 9. **`packages/contracts` 仍为空**：前后端类型靠手写，接口变动时容易漂移，后续可接 OpenAPI → TypeScript 生成。
 10. **Agent 事件逐条 commit**：`graph.py` 每个节点 `_emit` 都提交；后续节点失败时已提交事件无法随 `rollback` 撤销。后续应改为单事务事件表或补偿事件。
-11. **SSE 每秒轮询 DB**：`/agent-runs/{id}/events` 未实现 `Last-Event-ID` 补拉，断线重连可能重复或漏事件。
+11. **SSE 仍每秒轮询 DB**：`Last-Event-ID` 补拉已实现，但不是数据库推送；事件逐节点 commit，失败时不能整体回滚。
 12. **analyze 入队失败静默**：`enqueue_agent_run` 返回 `False` 时接口仍返回 201，run 会停在 `queued`；需要失败状态或 503。
 13. **`load_principal` 重建权限**：使用用户当前角色与 `VISIT_READ` 权限，未使用 `scope_snapshot`；角色变更会影响历史 run 的权限判断。
 14. **`image_bbox` locator 未实现**：DB CHECK 允许，但解析器没有保存 OCR 框；DOCX 内嵌图片仍只提示不 OCR。
 15. **`idempotency_records` 已加 TTL**：`expires_at` + notify-worker 每日 03:00 清理；仍缺少按 scope 的归档策略。
-16. **通知只有站内信**：notify-worker 只写 `notifications`，没有邮件/IM 推送；dead-letter 已有管理员重试页，但没有告警。
+16. **通知渠道仍有限**：站内信 + 可选 Webhook/SMTP 已接入，但没有企业微信/钉钉/飞书，也没有投递失败告警。
 17. **Outbox 即时性依赖入队**：Review 提交后会尝试 enqueue notify 任务；Redis 不可用时只能等每分钟 cron，延迟最高约 1 分钟。
 18. **已处理的 AgentRun 不能重新打开**：拒绝/暂缓后只能重新发起分析；需要补“撤销审阅”或新 Run 关联策略。
 19. **费用单价需手工配置**：代码不内置火山方舟价格；未配置两项单价时只记录 token，不计算金额。
@@ -381,8 +394,7 @@ bizflow/
 28. **Docker Compose 未在本机实际启动**：当前 WSL 没有 Docker；按用户要求不实际执行，只做 YAML 解析、构建路径与代码路径测试。
 29. **MinIO 只做了 Fake 客户端测试**：真实 MinIO 的桶策略、网络超时、并发上传需在交付环境验证。
 30. **生产 TLS/备份/告警未实现**：Compose 提供 HTTP + Nginx，生产需在外层 TLS 终止、备份 PostgreSQL/MinIO、接入告警。
-31. **CI 尚未在 GitHub 实际跑过**：工作流已提交，首次 push 后需看 Actions 结果；本地等价命令全部通过。
-32. **Gold 仍是模板数据**：42 条覆盖规则与边界，但不是真实业务样本；上线前需用脱敏真实数据替换或补足。
+31. **CI 已连续通过 GitHub Actions**：最近 P6/P7 提交均为 success；仍需补前端 E2E 到 CI。
 
 ---
 
@@ -545,8 +557,8 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **172 passed**
-3. `cd ~/projects/bizflow && pnpm --filter web build` → 12 个路由构建成功
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **177 passed**
+3. `cd ~/projects/bizflow && pnpm --filter web build` → 13 个路由构建成功
 4. `cd apps/api && ../../.venv/bin/python -m app.scripts.evaluate_gold` → 42 cases，100% / 100% / 100%
 5. `cd apps/web && pnpm test:e2e` → 3 条主路径通过（首次需 `playwright install --with-deps chromium`）
 6. `cd apps/web && pnpm demo:video` → 重新录制 3 分 30 秒演示视频

@@ -2,11 +2,14 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   CircleSlash,
+  Download,
+  ListPlus,
   Repeat2,
   Target,
   Timer,
@@ -14,7 +17,9 @@ import {
 } from "lucide-react";
 
 import {
+  Alert,
   Badge,
+  Button,
   Card,
   CardContent,
   CardHeader,
@@ -25,6 +30,7 @@ import {
   Skeleton,
   StatCard,
 } from "@/components/ui";
+import { ApiError, apiFetch } from "@/lib/api";
 import { STAGE_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { useVisitEffectiveness } from "@/lib/hooks";
@@ -45,10 +51,37 @@ function progressLabel(value: string | null): string {
 
 export function VisitEffectivenessPanel() {
   const query = useVisitEffectiveness(90);
+  const queryClient = useQueryClient();
   const [team, setTeam] = useState("");
   const [industry, setIndustry] = useState("");
   const [progress, setProgress] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [taskMessage, setTaskMessage] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
+
+  const createTasks = useMutation({
+    mutationFn: () =>
+      apiFetch<{ created: number; skipped: number }>(
+        "/dashboard/visit-effectiveness/follow-up-tasks?days=90",
+        { method: "POST" },
+      ),
+    onSuccess: (result) => {
+      setTaskError(null);
+      setTaskMessage(
+        `已创建 ${result.created} 个跟进任务，跳过 ${result.skipped} 个已存在任务。`,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["dashboard", "visit-effectiveness"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+    onError: (err) => {
+      setTaskMessage(null);
+      setTaskError(
+        err instanceof ApiError ? err.message : "生成跟进任务失败",
+      );
+    },
+  });
 
   const data = query.data;
   const groups = useMemo(() => {
@@ -114,10 +147,32 @@ export function VisitEffectivenessPanel() {
             {data.progress_window_days} 天。
           </p>
         </div>
-        <p className="text-[11px] text-slate-400">
-          口径 {data.definition_version}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/dashboard/visit-effectiveness/export?days=90"
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出 CSV
+          </a>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => createTasks.mutate()}
+            loading={createTasks.isPending}
+            disabled={summary.no_progress_groups === 0}
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            生成跟进任务
+          </Button>
+          <span className="text-[11px] text-slate-400">
+            口径 {data.definition_version}
+          </span>
+        </div>
       </div>
+
+      {taskMessage ? <Alert>{taskMessage}</Alert> : null}
+      {taskError ? <Alert>{taskError}</Alert> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

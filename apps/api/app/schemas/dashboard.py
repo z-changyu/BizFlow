@@ -186,6 +186,12 @@ class VisitEffectiveness(BaseModel):
     suppressed_team_count: int
 
 
+class VisitFollowupTaskResult(BaseModel):
+    created: int
+    skipped: int
+    task_ids: list[uuid.UUID]
+
+
 class BaselineCreate(BaseModel):
     metric_key: str
     value: Decimal

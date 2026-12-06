@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import type {
   AgentRun,
   Attachment,
+  AuditLog,
   Baseline,
   Contact,
   Customer,
@@ -17,7 +18,9 @@ import type {
   Notification,
   Opportunity,
   OutboxEvent,
+  Role,
   Task,
+  Team,
   UserSummary,
   Visit,
   VisitEffectiveness,
@@ -140,6 +143,30 @@ export function useUsers(enabled = true) {
   return useQuery({
     queryKey: ["users"],
     queryFn: () => apiFetch<UserSummary[]>("/users?limit=200"),
+    enabled,
+  });
+}
+
+export function useRoles(enabled = true) {
+  return useQuery({
+    queryKey: ["roles"],
+    queryFn: () => apiFetch<Role[]>("/roles"),
+    enabled,
+  });
+}
+
+export function useTeams(enabled = true) {
+  return useQuery({
+    queryKey: ["teams"],
+    queryFn: () => apiFetch<Team[]>("/teams"),
+    enabled,
+  });
+}
+
+export function useAuditLogs(enabled = true) {
+  return useQuery({
+    queryKey: ["audit-logs"],
+    queryFn: () => apiFetch<AuditLog[]>("/audit-logs?limit=100"),
     enabled,
   });
 }

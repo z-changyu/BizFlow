@@ -26,18 +26,23 @@ from app.schemas.dashboard import (
     HrDashboard,
     StageMetric,
     VisitEffectiveness,
+    VisitFollowupTaskResult,
 )
 from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.audit import write_audit
 from app.services.dashboard import business_metrics, hr_dashboard
-from app.services.visit_effectiveness import visit_effectiveness
+from app.services.visit_effectiveness import (
+    create_no_progress_tasks,
+    visit_effectiveness,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 dashboard_read = require_permission(PermissionKey.DASHBOARD_READ)
 dashboard_write = require_permission(PermissionKey.DASHBOARD_READ, csrf=True)
 metrics_read = require_permission(PermissionKey.OPPORTUNITY_READ)
+task_write = require_permission(PermissionKey.TASK_WRITE, csrf=True)
 
 
 def _scoped(stmt, *, owner_column, team_column, principal: Principal):
@@ -140,6 +145,101 @@ async def visit_effectiveness_metrics(
         team_id=team_id,
         owner_id=owner_id,
         industry=industry,
+    )
+
+
+@router.post(
+    "/visit-effectiveness/follow-up-tasks",
+    response_model=VisitFollowupTaskResult,
+)
+async def create_visit_followup_tasks(
+    days: int = Query(90, ge=7, le=365),
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    industry: str | None = Query(None, max_length=80),
+    principal: Principal = Depends(task_write),
+    db: AsyncSession = Depends(get_session),
+) -> VisitFollowupTaskResult:
+    return await create_no_progress_tasks(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+    )
+
+
+@router.get("/visit-effectiveness/export")
+async def export_visit_effectiveness_csv(
+    days: int = Query(90, ge=7, le=365),
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    industry: str | None = Query(None, max_length=80),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    result = await visit_effectiveness(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+    )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "customer",
+            "opportunity",
+            "owner",
+            "team",
+            "visits",
+            "last_visit_at",
+            "current_stage",
+            "progressed",
+            "progress_type",
+            "no_progress_days",
+            "evidence",
+        ]
+    )
+    for group in result.repeat_groups:
+        writer.writerow(
+            [
+                group.customer_name,
+                group.opportunity_name or "",
+                group.owner_name,
+                group.team_name or "",
+                group.visit_count,
+                group.last_visit_at.isoformat(),
+                group.current_stage or "",
+                "yes" if group.progressed else "no",
+                group.progress_type or "",
+                group.no_progress_days,
+                group.progress_evidence or "",
+            ]
+        )
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="visit_effectiveness.export",
+        entity_type="dashboard",
+        after_snapshot={
+            "days": result.days,
+            "groups": len(result.repeat_groups),
+            "team_id": str(team_id) if team_id else None,
+        },
+    )
+    await db.commit()
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=visit-effectiveness-{days}d.csv"
+            )
+        },
     )
 
 

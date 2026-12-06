@@ -11,6 +11,7 @@ import {
   ListChecks,
   LogOut,
   RefreshCw,
+  Settings,
   Users,
   Workflow,
 } from "lucide-react";
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { href: "/opportunities", label: "商机", icon: LayoutGrid, roles: "business" },
   { href: "/tasks", label: "任务", icon: ListChecks, roles: "business" },
   { href: "/notifications", label: "通知", icon: Bell, roles: "business" },
+  { href: "/admin", label: "管理后台", icon: Settings, roles: "admin" },
   { href: "/outbox", label: "投递队列", icon: RefreshCw, roles: "admin" },
 ];
 
