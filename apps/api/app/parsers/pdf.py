@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pypdf
 
+from app.core.config import settings
 from app.parsers.base import ParsedPage, ParseOutput, build_report
 
 PARSER_TYPE_TEXT = "pdf_text"
@@ -15,18 +16,21 @@ class EncryptedPdfError(Exception):
     pass
 
 
-def _extract_pages(path: Path) -> list[tuple[int, str]]:
+def _extract_pages(path: Path, max_pages: int | None = None) -> tuple[list[tuple[int, str]], int]:
     reader = pypdf.PdfReader(str(path))
     if reader.is_encrypted:
         raise EncryptedPdfError("PDF 已加密，无法解析")
+    total = len(reader.pages)
+    limit = min(total, max_pages) if max_pages is not None else total
     pages: list[tuple[int, str]] = []
-    for index, page in enumerate(reader.pages):
+    for index in range(limit):
+        page = reader.pages[index]
         try:
             text = (page.extract_text() or "").strip()
         except Exception:  # noqa: BLE001
             text = ""
         pages.append((index + 1, text))
-    return pages
+    return pages, total
 
 
 def _page_status(text: str, min_chars: int) -> str:
@@ -37,9 +41,11 @@ def _page_status(text: str, min_chars: int) -> str:
     return "succeeded"
 
 
-def parse_pdf(path: Path, *, min_chars: int = 40) -> ParseOutput:
+def parse_pdf(
+    path: Path, *, min_chars: int = 40, max_pages: int | None = None
+) -> ParseOutput:
     try:
-        pages = _extract_pages(path)
+        pages, total_pages = _extract_pages(path, max_pages)
     except EncryptedPdfError as exc:
         return ParseOutput(
             status="failed",
@@ -75,7 +81,7 @@ def parse_pdf(path: Path, *, min_chars: int = 40) -> ParseOutput:
             ),
         )
 
-    total = len(pages)
+    total = total_pages
     parsed = [
         ParsedPage(
             page_no=page_no,
@@ -86,13 +92,18 @@ def parse_pdf(path: Path, *, min_chars: int = 40) -> ParseOutput:
         for page_no, text in pages
     ]
     low_pages = [page.page_no for page in parsed if len(page.text) < min_chars]
+    truncated = total > len(parsed)
 
     ocr_error: str | None = None
     if low_pages:
         try:
             from app.parsers.ocr import ocr_pdf_pages
 
-            ocr_results = ocr_pdf_pages(path, low_pages)
+            ocr_results = ocr_pdf_pages(
+                path,
+                low_pages,
+                timeout_seconds=settings.ocr_page_timeout_seconds,
+            )
         except Exception as exc:  # noqa: BLE001
             ocr_results = {}
             ocr_error = str(exc)
@@ -113,6 +124,10 @@ def parse_pdf(path: Path, *, min_chars: int = 40) -> ParseOutput:
     coverage = parsed_pages / total
 
     warnings: list[str] = []
+    if truncated:
+        warnings.append(
+            f"PDF 页数超过限制，仅解析前 {len(parsed)} 页（共 {total} 页）"
+        )
     if ocr_error:
         warnings.append(f"OCR 未执行：{ocr_error}")
     if remaining_low:
@@ -122,7 +137,7 @@ def parse_pdf(path: Path, *, min_chars: int = 40) -> ParseOutput:
 
     if parsed_pages == 0:
         status = "failed"
-    elif failed_pages or remaining_low:
+    elif truncated or failed_pages or remaining_low:
         status = "partial"
     else:
         status = "succeeded"

@@ -2,11 +2,12 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes import attachments as attachments_route
 from app.core.config import settings
-from app.models import Team
+from app.models import AuditLog, Team
 from app.services.attachments import parse_attachment_record
 from tests.helpers import auth_headers, create_user, login, seed_role
 
@@ -90,6 +91,37 @@ async def test_upload_parse_and_report(
     assert payload["page_count"] == 1
     assert payload["block_count"] == 0
     assert payload["report"]["coverage"] == 1.0
+
+
+async def test_download_attachment_returns_bytes_and_audits(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    org: dict[str, Team],
+    temp_storage,
+) -> None:
+    _, headers, _, visit_id = await setup_visit(client, db_session, org)
+    upload = await client.post(
+        f"/api/visits/{visit_id}/attachments",
+        files={"file": ("notes.txt", b"hello download", "text/plain")},
+        headers=headers,
+    )
+    attachment_id = upload.json()["id"]
+
+    downloaded = await client.get(
+        f"/api/attachments/{attachment_id}/download", headers=headers
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"hello download"
+    assert "attachment" in downloaded.headers["content-disposition"]
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "attachment.download",
+            AuditLog.entity_id == uuid.UUID(attachment_id),
+        )
+    )
+    assert audit is not None
+    assert audit.after_snapshot["filename"] == "notes.txt"
 
 
 async def test_upload_rejects_unsupported_type(

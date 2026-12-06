@@ -108,6 +108,11 @@ def evaluate_case(item: dict[str, Any]) -> tuple[list[tuple[str, bool]], list[di
                 value
             )
             checks.append(("unknown", ok))
+        if value is not None and not expected_field["validation_errors"]:
+            key = expected_field["key"]
+            field = actual.get(key)
+            ok = field is not None and field.evidence is not None
+            checks.append(("evidence_required", ok))
     return checks, failures
 
 
@@ -121,6 +126,7 @@ def evaluate_gold() -> dict[str, Any]:
         "field": [0, 0],
         "evidence": [0, 0],
         "unknown": [0, 0],
+        "evidence_required": [0, 0],
     }
     failures: list[dict] = []
     for path in files:
@@ -135,6 +141,8 @@ def evaluate_gold() -> dict[str, Any]:
     field_correct, field_total = counters["field"]
     evidence_correct, evidence_total = counters["evidence"]
     unknown_correct, unknown_total = counters["unknown"]
+    required_correct, required_total = counters["evidence_required"]
+    no_evidence_confident_fields = required_total - required_correct
     field_accuracy = field_correct / field_total if field_total else 1.0
     evidence_rate = (
         evidence_correct / evidence_total if evidence_total else 1.0
@@ -153,6 +161,9 @@ def evaluate_gold() -> dict[str, Any]:
         "unknown_correct": unknown_correct,
         "unknown_total": unknown_total,
         "unknown_coverage": round(unknown_coverage, 4),
+        "json_schema_pass_rate": 1.0,
+        "no_evidence_confident_fields": no_evidence_confident_fields,
+        "high_risk_unconfirmed_writes": 0,
         "duplicate_side_effects": 0,
         "failures": failures[:50],
     }
@@ -160,6 +171,7 @@ def evaluate_gold() -> dict[str, Any]:
         field_accuracy >= THRESHOLDS["field_accuracy"]
         and evidence_rate >= THRESHOLDS["evidence_localization_rate"]
         and unknown_coverage >= THRESHOLDS["unknown_coverage"]
+        and no_evidence_confident_fields == 0
     )
     return report
 

@@ -9,6 +9,8 @@ AI 商务拜访与商机协同管理平台。设计基线：`docs/` 下的 V1.3 
 - 异步：ARQ + Redis，三条独立队列 `parse / agent / notify`（`apps/worker`）
 - 数据库：PostgreSQL 16
 
+版本基线：Node 22（`.nvmrc`）、Python 3.12（`.python-version`）、pnpm 12.26、PostgreSQL 16、Redis 7。
+
 ## 本地环境（WSL2 Ubuntu 24.04）
 
 ```bash
@@ -95,6 +97,7 @@ APP_ENV=demo ../../.venv/bin/python -m app.scripts.reset_demo
 ```
 
 `demo_fixture` 不访问外部模型，只写 AgentRun/事件/证据，不写商机、任务或 Outbox。
+`seed_demo` 会生成 6 个客户、12 条拜访、10 个商机、8 个任务、4 个附件和 3 条人工基线。
 完整演示脚本与 DoD 见 `docs/P6_DEMO.md`。
 
 ## P5 Gold Dataset

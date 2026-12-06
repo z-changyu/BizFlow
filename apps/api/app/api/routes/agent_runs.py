@@ -179,13 +179,20 @@ async def review_agent_run(
 @router.get("/agent-runs/{run_id}/events")
 async def stream_agent_events(
     run_id: uuid.UUID,
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     principal: Principal = Depends(agent_read),
     db: AsyncSession = Depends(get_session),
 ) -> StreamingResponse:
     await get_scoped_agent_run(db, run_id, principal)
+    start_seq = (
+        int(last_event_id)
+        if last_event_id and last_event_id.isdigit()
+        else 0
+    )
 
     async def generator():
-        last_seq = 0
+        last_seq = start_seq
+        last_emit = asyncio.get_running_loop().time()
         async with SessionLocal() as stream_db:
             while True:
                 events = (
@@ -208,10 +215,14 @@ async def stream_agent_events(
                         f"event: {event.event_type}\n"
                         f"data: {payload}\n\n"
                     )
+                    last_emit = asyncio.get_running_loop().time()
                 run = await stream_db.get(AgentRun, run_id)
                 if run is None or run.status in ("completed", "failed"):
                     break
                 await asyncio.sleep(1)
+                if asyncio.get_running_loop().time() - last_emit >= 15:
+                    yield ": keep-alive\n\n"
+                    last_emit = asyncio.get_running_loop().time()
 
     return StreamingResponse(
         generator(),

@@ -30,7 +30,11 @@ def parse_file(path: Path, filename: str) -> ParseOutput:
     suffix = Path(filename).suffix.lower()
     try:
         if suffix == ".pdf":
-            return parse_pdf(path, min_chars=settings.pdf_text_min_chars_per_page)
+            return parse_pdf(
+                path,
+                min_chars=settings.pdf_text_min_chars_per_page,
+                max_pages=settings.pdf_max_pages,
+            )
         if suffix == ".docx":
             return parse_docx(path)
         if suffix in {".png", ".jpg", ".jpeg"}:

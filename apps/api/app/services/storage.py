@@ -81,6 +81,16 @@ def delete_object(object_key: str) -> None:
     path.unlink(missing_ok=True)
 
 
+def read_bytes(object_key: str) -> bytes:
+    if _use_s3():
+        client = _s3_client()
+        response = client.get_object(
+            Bucket=settings.s3_bucket, Key=object_key
+        )
+        return response["Body"].read()
+    return resolve_object_path(object_key).read_bytes()
+
+
 @contextmanager
 def materialized_object(object_key: str) -> Iterator[Path]:
     """Yield a local path for parsing, downloading from S3 when needed."""

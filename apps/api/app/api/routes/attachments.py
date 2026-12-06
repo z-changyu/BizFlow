@@ -1,8 +1,10 @@
 """Attachment upload, listing, detail, parse report and reparse."""
 
+import asyncio
 import uuid
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,8 @@ from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.services.access import get_scoped_attachment, get_scoped_visit
 from app.services.attachments import create_attachment, enqueue_parse
+from app.services.audit import write_audit
+from app.services.storage import read_bytes
 
 router = APIRouter(tags=["attachments"])
 visit_read = require_permission(PermissionKey.VISIT_READ)
@@ -90,6 +94,38 @@ async def get_attachment(
 ) -> AttachmentOut:
     attachment = await get_scoped_attachment(db, attachment_id, principal)
     return attachment_out(attachment)
+
+
+@router.get("/attachments/{attachment_id}/download")
+async def download_attachment(
+    attachment_id: uuid.UUID,
+    principal: Principal = Depends(visit_read),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    attachment = await get_scoped_attachment(db, attachment_id, principal)
+    data = await asyncio.to_thread(read_bytes, attachment.object_key)
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="attachment.download",
+        entity_type="attachment",
+        entity_id=attachment.id,
+        after_snapshot={
+            "filename": attachment.filename,
+            "file_size": attachment.file_size,
+        },
+    )
+    await db.commit()
+    filename = quote(attachment.filename)
+    return Response(
+        content=data,
+        media_type=attachment.mime_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{filename}"
+            )
+        },
+    )
 
 
 @router.get(

@@ -57,6 +57,45 @@ async def test_analyze_visit_creates_and_reads_run(
     assert fetched.json()["id"] == run_id
 
 
+async def test_events_stream_resumes_from_last_event_id(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    org: dict[str, Team],
+    monkeypatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from app.api.routes import agent_runs as agent_runs_route
+
+    @asynccontextmanager
+    async def same_session():
+        yield db_session
+
+    monkeypatch.setattr(agent_runs_route, "SessionLocal", same_session)
+    env = await _seed_agent_env(db_session, org)
+    run = await create_agent_run(
+        db_session, visit=env["visit"], principal=env["principal"]
+    )
+    completed = await execute_agent_run(
+        db_session, run.id, FakeProvider([_base_extraction(env)])
+    )
+    assert completed is not None
+    headers = auth_headers(await login(client, env["user"].email))
+
+    async with client.stream(
+        "GET",
+        f"/api/agent-runs/{run.id}/events",
+        headers={**headers, "Last-Event-ID": "2"},
+    ) as response:
+        body = await response.aread()
+
+    text = body.decode()
+    assert response.status_code == 200
+    assert "id: 1\n" not in text
+    assert "id: 2\n" not in text
+    assert "id: 3\n" in text
+
+
 async def test_agent_run_api_returns_usage_and_cost(
     client: AsyncClient,
     db_session: AsyncSession,

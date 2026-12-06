@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   CalendarClock,
   ChevronRight,
+  Download,
   FileText,
   Image as ImageIcon,
   Paperclip,
@@ -311,6 +312,14 @@ export default function VisitDetailPage() {
                         <Badge tone={PARSE_TONES[attachment.parse_status]}>
                           {PARSE_LABELS[attachment.parse_status]}
                         </Badge>
+                        <a
+                          href={`/api/attachments/${attachment.id}/download`}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2 text-xs text-slate-600 transition hover:bg-slate-50"
+                          title="下载原文件"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          下载
+                        </a>
                         {attachment.parse_status === "partial" ||
                         attachment.parse_status === "failed" ? (
                           <Button

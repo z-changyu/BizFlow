@@ -18,10 +18,15 @@ test("manager sees P5 business metrics", async ({ page }) => {
   await expect(page.getByTestId("business-metrics")).not.toBeEmpty();
 });
 
-test("HR sees team aggregates and baseline form", async ({ page }) => {
+test("HR sees team aggregates and exports CSV", async ({ page }) => {
   await login(page, "hr@bizflow.dev", "Hr123!");
   await expect(page.getByTestId("hr-metrics")).toBeVisible();
   await expect(page.getByTestId("baseline-form")).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("link", { name: "导出 CSV" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toContain("hr-dashboard");
 });
 
 test("sales can open the visit list", async ({ page }) => {

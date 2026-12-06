@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.core.config import settings
 from app.parsers.base import ParsedPage, ParseOutput, build_report
 
 PARSER_TYPE = "image_ocr"
@@ -12,7 +13,9 @@ def parse_image(path: Path) -> ParseOutput:
     try:
         from app.parsers.ocr import ocr_image
 
-        text = ocr_image(path).strip()
+        text = ocr_image(
+            path, timeout_seconds=settings.ocr_page_timeout_seconds
+        ).strip()
     except Exception as exc:  # noqa: BLE001
         return ParseOutput(
             status="failed",

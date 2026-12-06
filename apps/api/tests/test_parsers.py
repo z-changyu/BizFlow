@@ -6,6 +6,7 @@ import pypdf
 from PIL import Image
 
 from app.parsers import parse_file
+from app.parsers.pdf import parse_pdf
 
 
 def test_text_parser(tmp_path: Path) -> None:
@@ -75,6 +76,23 @@ def test_text_pdf_parser(tmp_path: Path) -> None:
     assert output.parser_type == "pdf_text"
     assert "800000" in output.pages[0].text
     assert output.report["coverage"] == 1.0
+
+
+def test_pdf_page_limit_is_partial(tmp_path: Path) -> None:
+    document = pymupdf.open()
+    for index in range(3):
+        page = document.new_page()
+        page.insert_text((72, 72), f"page {index + 1} enough text " * 3)
+    path = tmp_path / "many.pdf"
+    document.save(str(path))
+    document.close()
+
+    output = parse_pdf(path, min_chars=10, max_pages=1)
+
+    assert output.status == "partial"
+    assert len(output.pages) == 1
+    assert output.report["total_pages"] == 3
+    assert any("页数超过限制" in warning for warning in output.report["warnings"])
 
 
 def test_encrypted_pdf_fails(tmp_path: Path) -> None:

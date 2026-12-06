@@ -1,6 +1,9 @@
 """Whitelist aggregate counts for HR and business operations."""
 
-from fastapi import APIRouter, Depends, Query
+import csv
+import io
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +23,12 @@ from app.schemas.dashboard import (
     DashboardMetrics,
     DashboardOverview,
     HrDashboard,
+    StageMetric,
 )
 from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
+from app.services.audit import write_audit
 from app.services.dashboard import business_metrics, hr_dashboard
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -103,6 +108,19 @@ async def metrics(
     return await business_metrics(db, principal, days)
 
 
+@router.get(
+    "/opportunity-stage-summary",
+    response_model=list[StageMetric],
+)
+async def opportunity_stage_summary(
+    days: int = Query(90, ge=7, le=365),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> list[StageMetric]:
+    metrics_result = await business_metrics(db, principal, days)
+    return metrics_result.stage_distribution
+
+
 @router.get("/hr", response_model=HrDashboard)
 async def hr_metrics(
     days: int = Query(90, ge=7, le=365),
@@ -110,6 +128,64 @@ async def hr_metrics(
     db: AsyncSession = Depends(get_session),
 ) -> HrDashboard:
     return await hr_dashboard(db, principal, days)
+
+
+@router.get("/hr/export")
+async def export_hr_csv(
+    days: int = Query(90, ge=7, le=365),
+    principal: Principal = Depends(dashboard_read),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    dashboard = await hr_dashboard(db, principal, days)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "team",
+            "members",
+            "visits",
+            "opportunities",
+            "stage_distribution",
+            "task_completion_rate",
+            "overdue_rate",
+        ]
+    )
+    for team in dashboard.teams:
+        writer.writerow(
+            [
+                team.team_name,
+                team.member_count,
+                team.visit_count,
+                team.opportunity_count,
+                "|".join(
+                    f"{stage}:{count}"
+                    for stage, count in team.stage_distribution.items()
+                ),
+                f"{team.task_completion_rate:.4f}",
+                f"{team.overdue_rate:.4f}",
+            ]
+        )
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="hr.export",
+        entity_type="dashboard",
+        after_snapshot={
+            "days": dashboard.days,
+            "team_count": len(dashboard.teams),
+            "suppressed_team_count": dashboard.suppressed_team_count,
+        },
+    )
+    await db.commit()
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=hr-dashboard-{days}d.csv"
+            )
+        },
+    )
 
 
 @router.get("/baselines", response_model=list[BaselineOut])

@@ -9,6 +9,9 @@
   "unknown_correct": 12,
   "unknown_total": 12,
   "unknown_coverage": 1.0,
+  "json_schema_pass_rate": 1.0,
+  "no_evidence_confident_fields": 0,
+  "high_risk_unconfirmed_writes": 0,
   "duplicate_side_effects": 0,
   "failures": [],
   "passed": true

@@ -2,6 +2,8 @@
 
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from pathlib import Path
 
 import pymupdf
@@ -18,7 +20,7 @@ def _get_engine() -> RapidOCR:
     return _engine
 
 
-def ocr_image(path: str | Path) -> str:
+def _ocr_image_sync(path: str | Path) -> str:
     engine = _get_engine()
     with _lock:
         result, _elapse = engine(str(path))
@@ -32,7 +34,28 @@ def ocr_image(path: str | Path) -> str:
     return "\n".join(lines)
 
 
-def ocr_pdf_pages(path: Path, page_numbers: list[int]) -> dict[int, str]:
+def ocr_image(
+    path: str | Path, timeout_seconds: int | None = None
+) -> str:
+    if not timeout_seconds:
+        return _ocr_image_sync(path)
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_ocr_image_sync, path)
+    try:
+        return future.result(timeout=timeout_seconds)
+    except FuturesTimeout as exc:
+        raise TimeoutError(
+            f"OCR 超过 {timeout_seconds} 秒，已跳过该页"
+        ) from exc
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def ocr_pdf_pages(
+    path: Path,
+    page_numbers: list[int],
+    timeout_seconds: int | None = None,
+) -> dict[int, str]:
     document = pymupdf.open(str(path))
     output: dict[int, str] = {}
     try:
@@ -46,7 +69,9 @@ def ocr_pdf_pages(path: Path, page_numbers: list[int]) -> dict[int, str]:
                     temp.write(pixmap.tobytes("png"))
                     temp_path = Path(temp.name)
                 try:
-                    text = ocr_image(temp_path).strip()
+                    text = ocr_image(
+                        temp_path, timeout_seconds=timeout_seconds
+                    ).strip()
                 finally:
                     temp_path.unlink(missing_ok=True)
                 if text:

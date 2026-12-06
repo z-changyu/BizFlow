@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CalendarClock,
+  Download,
   LayoutGrid,
   ListChecks,
   Timer,
@@ -633,7 +634,16 @@ function HrMetricsSection({
             仅展示团队、人数、拜访/商机数量、阶段分布与任务率；不含金额与客户敏感信息。
           </p>
         </div>
-        <Badge tone="emerald">白名单</Badge>
+        <div className="flex items-center gap-2">
+          <Badge tone="emerald">白名单</Badge>
+          <a
+            href="/api/dashboard/hr/export?days=90"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2 text-xs text-slate-600 transition hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出 CSV
+          </a>
+        </div>
       </CardHeader>
       <CardContent>
         {dashboard.teams.length === 0 ? (

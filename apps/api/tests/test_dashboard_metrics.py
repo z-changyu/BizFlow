@@ -3,9 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    AuditLog,
     FollowupTask,
     OpportunityStageEvent,
     Team,
@@ -152,6 +154,15 @@ async def test_manager_metrics_include_team_rows(
     assert east["amount_total"] == "100000.00"
     assert east["overdue_task_count"] == 1
 
+    summary = await client.get(
+        "/api/dashboard/opportunity-stage-summary?days=30",
+        headers=headers,
+    )
+    assert summary.status_code == 200
+    stages = {item["stage_code"]: item for item in summary.json()}
+    assert stages["needs_confirmed"]["count"] == 1
+    assert stages["needs_confirmed"]["amount_total"] == "100000.00"
+
 
 async def test_hr_dashboard_has_no_amounts_and_suppresses_small_teams(
     client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
@@ -189,6 +200,27 @@ async def test_hr_dashboard_has_no_amounts_and_suppresses_small_teams(
         "initial_contact": 1,
         "needs_confirmed": 1,
     }
+
+
+async def test_hr_can_export_csv_and_audit(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_metrics(db_session, org)
+    headers = auth_headers(await login(client, env["hr"].email))
+
+    response = await client.get(
+        "/api/dashboard/hr/export?days=30", headers=headers
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    text = response.content.decode("utf-8-sig")
+    assert "team,members,visits,opportunities" in text
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(AuditLog.action == "hr.export")
+    )
+    assert audit is not None
+    assert audit.after_snapshot["days"] == 30
 
 
 async def test_business_user_cannot_read_hr_dashboard(

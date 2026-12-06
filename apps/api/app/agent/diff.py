@@ -158,6 +158,19 @@ def evidence_errors(evidence: Evidence | None, context: dict[str, Any]) -> list[
     elif evidence.locator_type == "char_range":
         if not any(page["attachment_id"] == attachment_id for page in pages):
             return ["证据文本页不存在"]
+    elif evidence.locator_type == "image_bbox":
+        page_no = locator.get("page_no")
+        bbox = locator.get("bbox")
+        page_exists = any(
+            page["attachment_id"] == attachment_id and page["page_no"] == page_no
+            for page in pages
+        )
+        if (
+            not page_exists
+            or not isinstance(bbox, (list, tuple))
+            or len(bbox) != 4
+        ):
+            return ["证据图片区域不存在"]
     return []
 
 

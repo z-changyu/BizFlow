@@ -45,7 +45,7 @@ import {
   useUserMap,
   useVisits,
 } from "@/lib/hooks";
-import type { Customer } from "@/lib/types";
+import type { Contact, Customer } from "@/lib/types";
 
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
@@ -53,6 +53,7 @@ export default function CustomerDetailPage() {
   const { user } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [visitOpen, setVisitOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
 
@@ -157,7 +158,10 @@ export default function CustomerDetailPage() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setContactOpen(true)}
+              onClick={() => {
+                setEditingContact(null);
+                setContactOpen(true);
+              }}
             >
               <UserPlus className="h-3.5 w-3.5" />
               新增
@@ -186,6 +190,17 @@ export default function CustomerDetailPage() {
                             .join(" · ") || "未填写职位"}
                         </p>
                       </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditingContact(contact);
+                          setContactOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        编辑
+                      </Button>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">
                       {contact.email ? (
@@ -353,8 +368,12 @@ export default function CustomerDetailPage() {
       />
       <ContactForm
         open={contactOpen}
-        onClose={() => setContactOpen(false)}
+        onClose={() => {
+          setContactOpen(false);
+          setEditingContact(null);
+        }}
         customerId={id}
+        contact={editingContact}
       />
       <VisitForm
         open={visitOpen}

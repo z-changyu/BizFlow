@@ -16,8 +16,11 @@ cd apps/api
 APP_ENV=demo ../../.venv/bin/python -m app.scripts.reset_demo
 ```
 
-`reset_demo` 会重建本地 schema，创建角色、团队、用户、客户，并创建一条
-`P6 FIXTURE 演示` 拜访。禁止在 `APP_ENV=production` 运行。
+`reset_demo` 会重建本地 schema，创建角色、团队、用户、客户，并生成：
+6 个客户、12 条拜访（跨 90 天、含 completed/planned/cancelled）、10 个商机
+（覆盖五阶段、single/range/unknown、won/lost/on_hold）、8 个任务（含逾期与已完成）、
+4 个已解析文本附件、3 条人工基线，以及一条 `P6 FIXTURE 演示` 拜访。
+禁止在 `APP_ENV=production` 运行。
 
 ## 2. Docker Compose
 
