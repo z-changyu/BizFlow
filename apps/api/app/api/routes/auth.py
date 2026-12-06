@@ -1,5 +1,7 @@
 """Login, current-user and logout endpoints."""
 
+from typing import Literal, cast
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,7 +37,10 @@ def _set_session_cookie(response: Response, token: str) -> None:
         max_age=settings.session_ttl_seconds,
         httponly=True,
         secure=settings.session_cookie_secure,
-        samesite=settings.session_cookie_samesite,
+        samesite=cast(
+            Literal["lax", "strict", "none"],
+            settings.session_cookie_samesite,
+        ),
         path="/",
     )
 

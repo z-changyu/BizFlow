@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_session
+from app.services.storage import check_storage
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,14 @@ async def readiness(session: AsyncSession = Depends(get_session)):
         healthy = False
     finally:
         await redis.aclose()
+
+    try:
+        check_storage()
+        checks["object_storage"] = "ok"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("object storage not ready: %s", exc)
+        checks["object_storage"] = "error"
+        healthy = False
 
     payload = {"status": "ok" if healthy else "degraded", "checks": checks}
     return JSONResponse(status_code=200 if healthy else 503, content=payload)

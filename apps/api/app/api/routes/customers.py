@@ -118,7 +118,7 @@ async def update_customer(
         .values(**updates, version=Customer.version + 1)
     )
     result = await db.execute(stmt)
-    if result.rowcount != 1:
+    if getattr(result, "rowcount", 0) != 1:
         raise VersionConflictError("客户版本已变化，请重新加载后再提交")
 
     await db.refresh(customer)

@@ -73,7 +73,7 @@ async def business_metrics(
             _scoped(
                 select(
                     func.date_trunc("day", Visit.visit_at).label("day"),
-                    func.count().label("count"),
+                    func.count().label("visit_count"),
                 )
                 .where(
                     Visit.deleted_at.is_(None),
@@ -87,7 +87,7 @@ async def business_metrics(
             )
         )
     ).all()
-    trend_map = {row.day.date(): int(row.count) for row in trend_rows}
+    trend_map = {row.day.date(): int(row.visit_count) for row in trend_rows}
     visit_trend = [
         TrendPoint(date=start_date + timedelta(days=offset), count=trend_map.get(
             start_date + timedelta(days=offset), 0
@@ -100,7 +100,7 @@ async def business_metrics(
             _scoped(
                 select(
                     Opportunity.stage_code,
-                    func.count().label("count"),
+                    func.count().label("stage_count"),
                     func.sum(AMOUNT_EXPR).label("amount_total"),
                     func.count(AMOUNT_EXPR).label("amount_known"),
                 )
@@ -115,10 +115,10 @@ async def business_metrics(
     stage_distribution = [
         StageMetric(
             stage_code=row.stage_code,
-            count=int(row.count),
+            count=int(row.stage_count),
             amount_total=row.amount_total,
             amount_known_count=int(row.amount_known),
-            amount_unknown_count=int(row.count) - int(row.amount_known),
+            amount_unknown_count=int(row.stage_count) - int(row.amount_known),
         )
         for row in stage_rows
     ]

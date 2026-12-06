@@ -99,7 +99,7 @@ export function OpportunityForm({
       setAnchorDate("");
     }
     setError(null);
-  }, [open, opportunity?.id, defaultCustomerId]);
+  }, [open, opportunity, defaultCustomerId]);
 
   const mutation = useMutation({
     mutationFn: async () => {

@@ -192,7 +192,7 @@ class OpportunityWriteService:
 
         if changes.amount_group is not None:
             new_columns = changes.amount_group.to_columns()
-            old_columns = {
+            old_columns: dict[str, Any] = {
                 "amount_mode": opportunity.amount_mode,
                 "amount_value": opportunity.amount_value,
                 "amount_min_value": opportunity.amount_min_value,
@@ -277,7 +277,7 @@ class OpportunityWriteService:
             .values(**updates, version=Opportunity.version + 1)
         )
         result = await self.db.execute(stmt)
-        if result.rowcount != 1:
+        if getattr(result, "rowcount", 0) != 1:
             raise VersionConflictError("商机版本已变化，请重新加载后再提交")
 
         await self.db.refresh(opportunity)

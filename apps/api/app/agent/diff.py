@@ -1,6 +1,7 @@
 """Deterministic validation and diff construction for agent suggestions."""
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
@@ -13,8 +14,8 @@ from app.agent.schemas import (
     RawAmount,
     RawClose,
 )
-from app.domain.amount import AmountGroup
-from app.domain.close_date import ExpectedCloseGroup
+from app.domain.amount import AmountGroup, AmountMode
+from app.domain.close_date import ClosePrecision, ExpectedCloseGroup
 from app.models import Opportunity
 from app.services.opportunity_write import amount_snapshot, close_snapshot
 
@@ -49,7 +50,7 @@ def normalize_amount(raw: RawAmount | None) -> tuple[dict[str, Any] | None, list
             return None, ["金额缺少币种或模式不明确，请人工确认"]
         return (
             AmountGroup(
-                mode="unknown",
+                mode=AmountMode.UNKNOWN,
                 input_unit=raw.input_unit,
                 source_text=raw.source_text,
             ).to_snapshot(),
@@ -61,7 +62,7 @@ def normalize_amount(raw: RawAmount | None) -> tuple[dict[str, Any] | None, list
         return None, ["金额缺少是否估算标记"]
     try:
         group = AmountGroup(
-            mode=mode,
+            mode=AmountMode(mode),
             value=raw.value,
             min_value=raw.min_value,
             max_value=raw.max_value,
@@ -95,7 +96,7 @@ def normalize_close(raw: RawClose | None) -> tuple[dict[str, Any] | None, list[s
         group = ExpectedCloseGroup(
             start=raw.start,
             end=raw.end,
-            precision=precision,
+            precision=ClosePrecision(precision),
             source_text=raw.source_text,
             anchor_date=raw.anchor_date,
         )
@@ -104,7 +105,7 @@ def normalize_close(raw: RawClose | None) -> tuple[dict[str, Any] | None, list[s
         return None, [_format_error(err) for err in exc.errors()]
 
 
-def _format_error(error: dict[str, Any]) -> str:
+def _format_error(error: Mapping[str, Any]) -> str:
     location = ".".join(str(item) for item in error.get("loc", []))
     message = error.get("msg", "校验失败")
     return f"{location}: {message}" if location else str(message)

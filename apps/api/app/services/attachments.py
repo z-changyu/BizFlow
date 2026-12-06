@@ -15,11 +15,11 @@ from app.core.config import settings
 from app.domain.errors import FieldGroupValidationError
 from app.models import Attachment, AttachmentBlock, AttachmentPage, Visit
 from app.parsers import SUPPORTED_EXTENSIONS, parse_file
-from app.parsers.base import build_report
+from app.parsers.base import ParseOutput, build_report
 from app.services.storage import (
     build_object_key,
     delete_object,
-    resolve_object_path,
+    materialized_object,
     save_bytes,
 )
 
@@ -115,8 +115,14 @@ async def parse_attachment_record(
     await db.commit()
 
     try:
-        path = resolve_object_path(attachment.object_key)
-        output = await asyncio.to_thread(parse_file, path, attachment.filename)
+        object_key = attachment.object_key
+        filename = attachment.filename
+
+        def _parse() -> ParseOutput:
+            with materialized_object(object_key) as path:
+                return parse_file(path, filename)
+
+        output = await asyncio.to_thread(_parse)
 
         await db.execute(
             sa.delete(AttachmentPage).where(

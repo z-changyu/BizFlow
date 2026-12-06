@@ -1,5 +1,7 @@
 """Generate the P5 Gold Dataset (30 deterministic extraction cases)."""
 
+# mypy: disable-error-code="arg-type,assignment,dict-item"
+
 import json
 from pathlib import Path
 

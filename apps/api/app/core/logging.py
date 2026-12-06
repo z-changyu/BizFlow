@@ -1,10 +1,20 @@
 import json
 import logging
+import re
 import sys
 import time
 from contextvars import ContextVar
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
+
+_SECRET_PATTERN = re.compile(
+    r"(?i)(api[_-]?key|authorization|cookie|password|secret|token)"
+    r"(\s*[=:]\s*)([^\s,;]+)"
+)
+
+
+def redact_text(text: str) -> str:
+    return _SECRET_PATTERN.sub(r"\1\2***", text)
 
 
 class JsonFormatter(logging.Formatter):
@@ -14,14 +24,14 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "request_id": request_id_ctx.get(),
-            "msg": record.getMessage(),
+            "msg": redact_text(record.getMessage()),
         }
         for key in ("method", "path", "status_code", "duration_ms", "user_id", "run_id"):
             value = getattr(record, key, None)
             if value is not None:
                 payload[key] = value
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False)
 
 

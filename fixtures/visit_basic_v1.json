@@ -1,0 +1,100 @@
+{
+  "fixture_id": "visit_basic_v1",
+  "fixture_version": 1,
+  "created_at": "2026-12-06T00:00:00+08:00",
+  "source": {
+    "agent_run_id": null,
+    "visit_id": null,
+    "provider": "fixture",
+    "model": "fixture"
+  },
+  "input": null,
+  "llm_calls": [
+    {
+      "messages": [],
+      "json_schema": {},
+      "model": "fixture",
+      "raw_output": {
+        "customer_name": null,
+        "customer_evidence": null,
+        "contact_name": null,
+        "contact_evidence": null,
+        "stage_code": "needs_confirmed",
+        "stage_evidence": null,
+        "amount": {
+          "mode": "single",
+          "value": "800000",
+          "min_value": null,
+          "max_value": null,
+          "currency": "CNY",
+          "is_estimate": true,
+          "input_unit": "yuan",
+          "source_text": "预算 80 万"
+        },
+        "amount_evidence": null,
+        "expected_close": {
+          "start": "2027-01-01",
+          "end": "2027-06-30",
+          "precision": "half_year",
+          "source_text": "明年上半年",
+          "anchor_date": "2026-12-05"
+        },
+        "close_evidence": null,
+        "tasks": [
+          {
+            "title": "安排方案演示",
+            "due_at": "2026-12-20T10:00:00+08:00",
+            "priority": "normal",
+            "evidence": null
+          }
+        ],
+        "summary": "FIXTURE 演示：客户确认需求，预算 80 万，计划明年上半年签约。",
+        "warnings": [
+          "FIXTURE 模式：未调用外部模型，字段证据需人工补充"
+        ]
+      },
+      "usage": null
+    }
+  ],
+  "output": {
+    "customer_name": null,
+    "stage_code": "needs_confirmed",
+    "amount": {
+      "mode": "single",
+      "value": "800000",
+      "currency": "CNY",
+      "is_estimate": true,
+      "source_text": "预算 80 万"
+    },
+    "expected_close": {
+      "start": "2027-01-01",
+      "end": "2027-06-30",
+      "precision": "half_year",
+      "source_text": "明年上半年",
+      "anchor_date": "2026-12-05"
+    },
+    "tasks": [
+      {
+        "title": "安排方案演示",
+        "due_at": "2026-12-20T10:00:00+08:00",
+        "priority": "normal"
+      }
+    ],
+    "summary": "FIXTURE 演示：客户确认需求，预算 80 万，计划明年上半年签约。",
+    "warnings": [
+      "FIXTURE 模式：未调用外部模型，字段证据需人工补充"
+    ]
+  },
+  "diff": null,
+  "events": [],
+  "evidence": [],
+  "metadata": {
+    "prompt_version": "p3-v1",
+    "schema_version": "p3-v1",
+    "workflow_version": "p3-v1",
+    "confidence_policy_version": "v1",
+    "llm_usage": null,
+    "llm_cost": null,
+    "llm_cost_currency": null
+  }
+}

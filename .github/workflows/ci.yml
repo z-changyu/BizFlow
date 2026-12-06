@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bizflow
+          POSTGRES_USER: bizflow
+          POSTGRES_PASSWORD: bizflow_dev_pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bizflow -d bizflow"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      APP_ENV: test
+      APP_MODE: LIVE
+      LLM_PROVIDER: fake
+      DATABASE_URL: postgresql+asyncpg://bizflow:bizflow_dev_pw@127.0.0.1:5432/bizflow
+      TEST_DATABASE_URL: postgresql+asyncpg://bizflow:bizflow_dev_pw@127.0.0.1:5432/bizflow_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+      SESSION_SECRET: ci-session-secret
+      CSRF_SECRET: ci-csrf-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0 libgomp1
+      - name: Install Python packages
+        run: pip install -e "apps/api[dev,parser]" -e apps/worker
+      - name: Create test database
+        run: PGPASSWORD=bizflow_dev_pw psql -h 127.0.0.1 -U bizflow -d bizflow -c "CREATE DATABASE bizflow_test"
+      - name: Ruff
+        working-directory: apps/api
+        run: ruff check app tests alembic ../worker
+      - name: Mypy
+        working-directory: apps/api
+        run: mypy app
+      - name: Pytest
+        working-directory: apps/api
+        run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: ESLint
+        run: pnpm --filter web lint
+      - name: TypeScript
+        run: pnpm --filter web exec tsc --noEmit
+      - name: Build
+        run: pnpm --filter web build

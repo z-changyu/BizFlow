@@ -12,6 +12,7 @@ from app.agent.runs import get_scoped_agent_run
 from app.core.config import settings
 from app.domain.amount import AmountGroup
 from app.domain.close_date import ExpectedCloseGroup
+from app.domain.enums import TaskPriority
 from app.domain.errors import (
     FieldGroupValidationError,
     IdempotencyConflictError,
@@ -316,7 +317,9 @@ class ReviewService:
                 ReviewTaskInput(
                     title=title,
                     due_at=item.get("due_at"),
-                    priority=item.get("priority") or "normal",
+                    priority=TaskPriority(
+                        item.get("priority") or "normal"
+                    ),
                 )
             )
         return tasks

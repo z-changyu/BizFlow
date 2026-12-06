@@ -2,6 +2,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -62,6 +63,11 @@ class Settings(BaseSettings):
     ocr_model_dir: str = "./models/rapidocr"
     object_storage_mode: str = "local"
     object_storage_root: str = "./uploads"
+    s3_endpoint_url: str = "http://127.0.0.1:9000"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_bucket: str = "bizflow"
+    s3_region: str = "us-east-1"
 
     extraction_confidence_threshold_default: float = 0.80
     extraction_confidence_threshold_customer: float = 0.90
@@ -74,6 +80,17 @@ class Settings(BaseSettings):
     fixture_dir: str = "./fixtures"
     fixture_default_id: str = "visit_basic_v1"
     demo_database_reset_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _production_safety(self):
+        if self.app_env.lower() == "production":
+            if self.session_secret.startswith("change-me"):
+                raise ValueError("production 必须设置 SESSION_SECRET")
+            if self.csrf_secret.startswith("change-me"):
+                raise ValueError("production 必须设置 CSRF_SECRET")
+            if not self.session_cookie_secure:
+                raise ValueError("production 必须设置 SESSION_COOKIE_SECURE=true")
+        return self
 
     @property
     def is_fixture_mode(self) -> bool:

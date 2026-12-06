@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.runner import execute_agent_run
 from app.agent.runs import _scope_snapshot
-from app.core.config import settings
+from app.core.config import REPO_ROOT, settings
 from app.domain.errors import EntityNotFoundError, ReviewStateError
 from app.llm.replay import ReplayProvider
 from app.models import AgentEvent, AgentRun, ExtractionEvidence
@@ -26,7 +26,10 @@ _FIXTURE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 def fixture_path(fixture_id: str) -> Path:
     if not _FIXTURE_ID.match(fixture_id):
         raise ReviewStateError("fixture_id 只能包含字母、数字、下划线、点和短横线")
-    return Path(settings.fixture_dir) / f"{fixture_id}.json"
+    root = Path(settings.fixture_dir)
+    if not root.is_absolute():
+        root = REPO_ROOT / root
+    return root / f"{fixture_id}.json"
 
 
 def _iso(value: Any) -> Any:

@@ -15,7 +15,7 @@ AI 商务拜访与商机协同管理平台。设计基线：`docs/` 下的 V1.3 
 # 1. 依赖
 cd ~/projects/bizflow
 python3 -m venv .venv
-.venv/bin/pip install -e apps/api -e apps/worker
+.venv/bin/pip install -e "apps/api[parser]" -e apps/worker
 
 # 2. 配置
 cp .env.example .env      # 按需修改 DATABASE_URL / REDIS_URL
@@ -30,7 +30,22 @@ cd apps/api && ../../.venv/bin/alembic upgrade head
 健康检查：
 
 - `GET /api/health` —— 进程存活，不依赖外部组件
-- `GET /api/health/ready` —— 检查 PostgreSQL + Redis，任一不可用返回 503
+- `GET /api/health/ready` —— 检查 PostgreSQL、Redis、对象存储，任一不可用返回 503
+
+## Docker Compose 交付环境
+
+```bash
+cp .env.docker.example .env.docker
+# 默认 APP_MODE=FIXTURE，无需 LLM Key、不访问外部模型
+docker compose --env-file .env.docker -f infra/docker-compose.yml up --build
+```
+
+入口 `http://localhost:8080`，MinIO 控制台 `http://localhost:9001`。包含
+web、api、worker-parse、worker-agent、worker-notify、postgres、redis、minio、nginx。
+
+需要真实模型时，在 `.env.docker` 设置 `APP_MODE=LIVE`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
+生产环境必须设置 `APP_ENV=production`、`SESSION_COOKIE_SECURE=true`、随机的
+`SESSION_SECRET` / `CSRF_SECRET`，否则 API 启动时拒绝配置。
 
 ## Worker
 
@@ -52,6 +67,35 @@ cd apps/worker && ../../.venv/bin/python -m worker.smoke
 ```bash
 cd apps/api && ../../.venv/bin/pytest -q
 ```
+
+CI 同时运行 `ruff check`、`mypy app`、前端 ESLint、`tsc --noEmit` 和 Next build；
+配置见 `.github/workflows/ci.yml`。
+
+## Playwright 主路径
+
+```bash
+# 先起 API 与前端，并确保演示数据存在
+cd apps/web
+pnpm exec playwright install --with-deps chromium   # 首次
+pnpm test:e2e
+```
+
+Windows/macOS 可直接用本机 Chrome：
+
+```bash
+PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e
+```
+
+## P6 FIXTURE 演示与重置
+
+```bash
+cd apps/api
+APP_MODE=FIXTURE ../../.venv/bin/python -m app.scripts.demo_fixture
+APP_ENV=demo ../../.venv/bin/python -m app.scripts.reset_demo
+```
+
+`demo_fixture` 不访问外部模型，只写 AgentRun/事件/证据，不写商机、任务或 Outbox。
+完整演示脚本与 DoD 见 `docs/P6_DEMO.md`。
 
 ## P5 Gold Dataset
 

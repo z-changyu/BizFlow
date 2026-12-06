@@ -196,11 +196,17 @@ async def seed() -> int:
             else:
                 print("exists ", "user", spec.email)
 
-        for spec in CUSTOMERS:
-            owner = users[spec.owner_email]
-            team = teams[spec.team_name]
-            _, created = await get_or_create_customer(db, spec, owner, team)
-            print(("created" if created else "exists "), "customer", spec.name)
+        for customer_spec in CUSTOMERS:
+            owner = users[customer_spec.owner_email]
+            team = teams[customer_spec.team_name]
+            customer_row, created = await get_or_create_customer(
+                db, customer_spec, owner, team
+            )
+            print(
+                ("created" if created else "exists "),
+                "customer",
+                customer_row.name,
+            )
 
         permission_created = 0
         for key, description in PERMISSION_DESCRIPTIONS.items():

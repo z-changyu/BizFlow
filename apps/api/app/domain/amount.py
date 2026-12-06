@@ -59,7 +59,8 @@ class AmountGroup(BaseModel):
             return None
         if not value.is_finite():
             raise ValueError("金额必须是有限数字")
-        if value.as_tuple().exponent < -2:
+        exponent = value.as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -2:
             raise ValueError("金额最多保留两位小数")
         if value <= 0:
             raise ValueError("金额必须大于 0")

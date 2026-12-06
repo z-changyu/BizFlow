@@ -67,7 +67,7 @@ export function LoginForm() {
     }
   }
 
-  function useDemo(account: (typeof DEMO_ACCOUNTS)[number]) {
+  function applyDemo(account: (typeof DEMO_ACCOUNTS)[number]) {
     setEmail(account.email);
     setPassword(account.password);
     setError(null);
@@ -174,7 +174,7 @@ export function LoginForm() {
                   <button
                     key={account.email}
                     type="button"
-                    onClick={() => useDemo(account)}
+                    onClick={() => applyDemo(account)}
                     className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-indigo-200 hover:bg-indigo-50/40"
                   >
                     <div>

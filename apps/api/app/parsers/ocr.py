@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 import pymupdf
-from rapidocr_onnxruntime import RapidOCR
+from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-untyped]
 
 _lock = threading.Lock()
 _engine: RapidOCR | None = None

@@ -10,7 +10,9 @@ from app.agent.runner import execute_agent_run
 from app.agent.runs import create_agent_run
 from app.core.config import settings
 from app.llm.base import LLMUsage
+from app.llm.factory import build_provider
 from app.llm.fake import FakeProvider
+from app.llm.replay import ReplayProvider
 from app.models import (
     FollowupTask,
     Opportunity,
@@ -108,6 +110,26 @@ async def test_record_and_replay_fixture(
     assert replay_two.diff_snapshot == replay_one.diff_snapshot
     assert replay_one.llm_cost is None
     assert await _business_counts(db_session) == baseline
+
+
+async def test_fixture_mode_runs_without_network(
+    db_session: AsyncSession, org: dict[str, Team], monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "app_mode", "FIXTURE")
+    monkeypatch.setattr(settings, "fixture_default_id", "visit_basic_v1")
+    env = await _seed_agent_env(db_session, org)
+    provider = build_provider()
+    assert isinstance(provider, ReplayProvider)
+
+    run = await create_agent_run(
+        db_session, visit=env["visit"], principal=env["principal"]
+    )
+    completed = await execute_agent_run(db_session, run.id, provider)
+
+    assert completed is not None
+    assert completed.status == "completed"
+    assert completed.output_snapshot is not None
+    assert completed.llm_cost is None
 
 
 async def test_fixture_api_record_and_replay(

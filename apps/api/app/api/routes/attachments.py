@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permission
+from app.core.config import settings
 from app.db.session import get_session
+from app.domain.errors import FieldGroupValidationError
 from app.models import Attachment, AttachmentBlock, AttachmentPage
 from app.schemas.attachment import AttachmentOut, AttachmentReportOut
 from app.security.principal import Principal
@@ -46,7 +48,11 @@ async def upload_attachment(
     db: AsyncSession = Depends(get_session),
 ) -> AttachmentOut:
     visit = await get_scoped_visit(db, visit_id, principal)
-    data = await file.read()
+    data = await file.read(settings.upload_max_bytes + 1)
+    if len(data) > settings.upload_max_bytes:
+        raise FieldGroupValidationError(
+            f"文件超过 {settings.upload_max_bytes} 字节限制"
+        )
     attachment = await create_attachment(
         db,
         visit=visit,

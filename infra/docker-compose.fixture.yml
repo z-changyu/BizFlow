@@ -1,0 +1,11 @@
+# No live LLM key and no external model calls.
+# Usage: docker compose -f infra/docker-compose.yml -f infra/docker-compose.fixture.yml up --build
+services:
+  api:
+    environment:
+      APP_MODE: FIXTURE
+      FIXTURE_DEFAULT_ID: visit_basic_v1
+  worker-agent:
+    environment:
+      APP_MODE: FIXTURE
+      FIXTURE_DEFAULT_ID: visit_basic_v1

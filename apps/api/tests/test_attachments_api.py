@@ -129,6 +129,35 @@ async def test_upload_rejects_oversized_file(
     assert response.status_code == 422
 
 
+async def test_upload_rejects_too_many_files(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    org: dict[str, Team],
+    temp_storage,
+) -> None:
+    _, headers, _, visit_id = await setup_visit(client, db_session, org)
+    for index in range(settings.upload_max_files_per_visit):
+        response = await client.post(
+            f"/api/visits/{visit_id}/attachments",
+            files={
+                "file": (
+                    f"note-{index}.txt",
+                    b"hello",
+                    "text/plain",
+                )
+            },
+            headers=headers,
+        )
+        assert response.status_code == 201
+
+    extra = await client.post(
+        f"/api/visits/{visit_id}/attachments",
+        files={"file": ("extra.txt", b"hello", "text/plain")},
+        headers=headers,
+    )
+    assert extra.status_code == 422
+
+
 async def test_upload_hides_other_team(
     client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
 ) -> None:

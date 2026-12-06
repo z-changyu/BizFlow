@@ -21,7 +21,7 @@ from app.api.routes import (
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
 from app.db.session import engine
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     app = FastAPI(title="BizFlow AI API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(agent_runs.router, prefix="/api")
     app.include_router(attachments.router, prefix="/api")
