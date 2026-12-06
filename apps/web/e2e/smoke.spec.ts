@@ -12,10 +12,13 @@ async function login(
   await expect(page).toHaveURL(/\/workbench/);
 }
 
-test("manager sees P5 business metrics", async ({ page }) => {
+test("manager sees P5 metrics and P7 visit effectiveness", async ({ page }) => {
   await login(page, "manager@bizflow.dev", "Manager123!");
   await expect(page.getByTestId("business-metrics")).toBeVisible();
   await expect(page.getByTestId("business-metrics")).not.toBeEmpty();
+  await expect(page.getByTestId("visit-effectiveness")).toBeVisible();
+  await expect(page.getByText("重复拜访推动率")).toBeVisible();
+  await expect(page.getByText("无进展重复拜访")).toBeVisible();
 });
 
 test("HR sees team aggregates and exports CSV", async ({ page }) => {

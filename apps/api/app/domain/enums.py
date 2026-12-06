@@ -14,6 +14,24 @@ class VisitStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class VisitPurpose(StrEnum):
+    FIRST_CONTACT = "first_contact"
+    NEEDS_CONFIRMED = "needs_confirmed"
+    SOLUTION_DEMO = "solution_demo"
+    COMMERCIAL_NEGOTIATION = "commercial_negotiation"
+    DELIVERY_ACCEPTANCE = "delivery_acceptance"
+    RELATIONSHIP = "relationship"
+    OTHER = "other"
+
+
+class VisitMethod(StrEnum):
+    ONSITE = "onsite"
+    REMOTE = "remote"
+    PHONE = "phone"
+    EMAIL = "email"
+    OTHER = "other"
+
+
 class TaskStatus(StrEnum):
     OPEN = "open"
     DONE = "done"

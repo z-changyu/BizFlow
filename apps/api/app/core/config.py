@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     extraction_confidence_threshold_stage: float = 0.85
     confidence_policy_version: str = "v1"
     extraction_auto_approve_enabled: bool = False
+    visit_progress_window_days: int = 14
+    visit_stale_days: int = 30
 
     fixture_dir: str = "./fixtures"
     fixture_default_id: str = "visit_basic_v1"

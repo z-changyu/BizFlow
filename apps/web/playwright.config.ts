@@ -4,6 +4,7 @@ const channel = process.env.PLAYWRIGHT_CHANNEL;
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: "demo-video.spec.ts",
   timeout: 30_000,
   fullyParallel: false,
   reporter: [["list"]],

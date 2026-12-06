@@ -5,10 +5,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { Alert, Button, Field, Input, Modal, Select, Textarea } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import { VISIT_STATUS_LABELS } from "@/lib/constants";
+import {
+  VISIT_METHOD_LABELS,
+  VISIT_PURPOSE_LABELS,
+  VISIT_STATUS_LABELS,
+} from "@/lib/constants";
 import { localInputToIso, toLocalInput } from "@/lib/datetime";
-import { useContacts, useCustomers } from "@/lib/hooks";
-import type { Visit, VisitStatus } from "@/lib/types";
+import { useContacts, useCustomers, useOpportunities } from "@/lib/hooks";
+import type { Visit, VisitMethod, VisitPurpose, VisitStatus } from "@/lib/types";
 
 export function VisitForm({
   open,
@@ -25,7 +29,13 @@ export function VisitForm({
   const customersQuery = useCustomers();
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const contactsQuery = useContacts(selectedCustomerId || undefined);
+  const opportunitiesQuery = useOpportunities({
+    customer_id: selectedCustomerId || undefined,
+  });
   const [contactId, setContactId] = useState("");
+  const [opportunityId, setOpportunityId] = useState("");
+  const [purpose, setPurpose] = useState<VisitPurpose | "">("");
+  const [method, setMethod] = useState<VisitMethod | "">("");
   const [visitAt, setVisitAt] = useState("");
   const [status, setStatus] = useState<VisitStatus>("planned");
   const [notes, setNotes] = useState("");
@@ -37,6 +47,9 @@ export function VisitForm({
       visit?.customer_id ?? customerId ?? customersQuery.data?.[0]?.id ?? "",
     );
     setContactId(visit?.primary_contact_id ?? "");
+    setOpportunityId(visit?.opportunity_id ?? "");
+    setPurpose(visit?.purpose ?? "");
+    setMethod(visit?.method ?? "");
     setVisitAt(toLocalInput(visit?.visit_at ?? new Date().toISOString()));
     setStatus(visit?.status ?? "planned");
     setNotes(visit?.raw_notes ?? "");
@@ -53,6 +66,9 @@ export function VisitForm({
       }
       const payload = {
         primary_contact_id: contactId || null,
+        opportunity_id: opportunityId || null,
+        purpose: purpose || null,
+        method: method || null,
         visit_at: iso,
         raw_notes: notes.trim() || null,
         status,
@@ -113,6 +129,7 @@ export function VisitForm({
                 onChange={(event) => {
                   setSelectedCustomerId(event.target.value);
                   setContactId("");
+                  setOpportunityId("");
                 }}
                 required
               >
@@ -135,6 +152,49 @@ export function VisitForm({
                 <option key={contact.id} value={contact.id}>
                   {contact.name}
                   {contact.title ? ` · ${contact.title}` : ""}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="关联商机" hint="用于统计拜访到商机的转化。">
+            <Select
+              value={opportunityId}
+              onChange={(event) => setOpportunityId(event.target.value)}
+            >
+              <option value="">暂不关联</option>
+              {(opportunitiesQuery.data ?? []).map((opportunity) => (
+                <option key={opportunity.id} value={opportunity.id}>
+                  {opportunity.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="拜访目的">
+            <Select
+              value={purpose}
+              onChange={(event) =>
+                setPurpose(event.target.value as VisitPurpose | "")
+              }
+            >
+              <option value="">未标注</option>
+              {Object.entries(VISIT_PURPOSE_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="拜访方式">
+            <Select
+              value={method}
+              onChange={(event) =>
+                setMethod(event.target.value as VisitMethod | "")
+              }
+            >
+              <option value="">未标注</option>
+              {Object.entries(VISIT_METHOD_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
             </Select>

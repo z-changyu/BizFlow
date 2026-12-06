@@ -9,14 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permission
 from app.db.session import get_session
-from app.domain.enums import VisitStatus
+from app.domain.enums import VisitMethod, VisitPurpose, VisitStatus
 from app.domain.errors import FieldGroupValidationError
 from app.models import Visit
 from app.schemas.visit import VisitCreate, VisitOut, VisitUpdate
 from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
-from app.services.access import get_scoped_contact, get_scoped_customer, get_scoped_visit
+from app.services.access import (
+    get_scoped_contact,
+    get_scoped_customer,
+    get_scoped_opportunity,
+    get_scoped_visit,
+)
 from app.services.audit import write_audit
 
 router = APIRouter(prefix="/visits", tags=["visits"])
@@ -27,6 +32,9 @@ visit_write = require_permission(PermissionKey.VISIT_WRITE, csrf=True)
 @router.get("", response_model=list[VisitOut])
 async def list_visits(
     customer_id: uuid.UUID | None = Query(None),
+    opportunity_id: uuid.UUID | None = Query(None),
+    purpose: VisitPurpose | None = Query(None),
+    method: VisitMethod | None = Query(None),
     status: VisitStatus | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -49,6 +57,12 @@ async def list_visits(
         stmt = stmt.where(predicate)
     if customer_id is not None:
         stmt = stmt.where(Visit.customer_id == customer_id)
+    if opportunity_id is not None:
+        stmt = stmt.where(Visit.opportunity_id == opportunity_id)
+    if purpose is not None:
+        stmt = stmt.where(Visit.purpose == purpose.value)
+    if method is not None:
+        stmt = stmt.where(Visit.method == method.value)
     if status is not None:
         stmt = stmt.where(Visit.status == status.value)
     return list((await db.execute(stmt)).scalars().all())
@@ -65,10 +79,19 @@ async def create_visit(
         contact = await get_scoped_contact(db, payload.primary_contact_id, principal)
         if contact.customer_id != customer.id:
             raise FieldGroupValidationError("联系人不属于该客户")
+    if payload.opportunity_id is not None:
+        opportunity = await get_scoped_opportunity(
+            db, payload.opportunity_id, principal
+        )
+        if opportunity.customer_id != customer.id:
+            raise FieldGroupValidationError("商机不属于该客户")
 
     visit = Visit(
         customer_id=customer.id,
         primary_contact_id=payload.primary_contact_id,
+        opportunity_id=payload.opportunity_id,
+        purpose=payload.purpose.value if payload.purpose else None,
+        method=payload.method.value if payload.method else None,
         owner_user_id=principal.user.id,
         team_id=principal.user.team_id,
         visit_at=payload.visit_at,
@@ -100,12 +123,22 @@ async def update_visit(
     updates = payload.model_dump(exclude_unset=True)
     if "status" in updates and updates["status"] is not None:
         updates["status"] = updates["status"].value
+    if "purpose" in updates and updates["purpose"] is not None:
+        updates["purpose"] = updates["purpose"].value
+    if "method" in updates and updates["method"] is not None:
+        updates["method"] = updates["method"].value
     if "primary_contact_id" in updates and updates["primary_contact_id"] is not None:
         contact = await get_scoped_contact(
             db, updates["primary_contact_id"], principal
         )
         if contact.customer_id != visit.customer_id:
             raise FieldGroupValidationError("联系人不属于该客户")
+    if "opportunity_id" in updates and updates["opportunity_id"] is not None:
+        opportunity = await get_scoped_opportunity(
+            db, updates["opportunity_id"], principal
+        )
+        if opportunity.customer_id != visit.customer_id:
+            raise FieldGroupValidationError("商机不属于该客户")
 
     for key, value in updates.items():
         setattr(visit, key, value)

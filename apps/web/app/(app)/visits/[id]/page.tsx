@@ -34,6 +34,8 @@ import { useAuth } from "@/lib/auth";
 import {
   AGENT_RUN_STATUS_LABELS,
   REVIEW_STATUS_LABELS,
+  VISIT_METHOD_LABELS,
+  VISIT_PURPOSE_LABELS,
   VISIT_STATUS_LABELS,
 } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
@@ -42,6 +44,7 @@ import {
   useAttachments,
   useContacts,
   useCustomers,
+  useOpportunities,
   useUserMap,
   useVisit,
 } from "@/lib/hooks";
@@ -84,6 +87,9 @@ export default function VisitDetailPage() {
   const customers = useCustomers();
   const visit = visitQuery.data;
   const contacts = useContacts(visit?.customer_id);
+  const opportunities = useOpportunities({
+    customer_id: visit?.customer_id,
+  });
   const attachments = useAttachments(id);
   const agentRuns = useAgentRuns(id);
   const canSeeUsers =
@@ -172,6 +178,9 @@ export default function VisitDetailPage() {
   const contact = contacts.data?.find(
     (item) => item.id === visit.primary_contact_id,
   );
+  const opportunity = opportunities.data?.find(
+    (item) => item.id === visit.opportunity_id,
+  );
   const owner =
     visit.owner_user_id === user?.id
       ? "我"
@@ -213,6 +222,20 @@ export default function VisitDetailPage() {
               {formatDateTime(visit.visit_at)}
               {contact ? <span>· {contact.name}</span> : null}
               <span>· 负责人 {owner}</span>
+              {visit.purpose ? (
+                <span>· {VISIT_PURPOSE_LABELS[visit.purpose]}</span>
+              ) : null}
+              {visit.method ? (
+                <span>· {VISIT_METHOD_LABELS[visit.method]}</span>
+              ) : null}
+              {opportunity ? (
+                <Link
+                  href={`/opportunities?customer_id=${opportunity.customer_id}`}
+                  className="text-indigo-600 hover:text-indigo-700"
+                >
+                  · {opportunity.name}
+                </Link>
+              ) : null}
             </p>
           </div>
         </div>

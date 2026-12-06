@@ -36,10 +36,24 @@ export interface Contact {
 
 export type VisitStatus = "planned" | "completed" | "cancelled";
 
+export type VisitPurpose =
+  | "first_contact"
+  | "needs_confirmed"
+  | "solution_demo"
+  | "commercial_negotiation"
+  | "delivery_acceptance"
+  | "relationship"
+  | "other";
+
+export type VisitMethod = "onsite" | "remote" | "phone" | "email" | "other";
+
 export interface Visit {
   id: string;
   customer_id: string;
   primary_contact_id: string | null;
+  opportunity_id: string | null;
+  purpose: VisitPurpose | null;
+  method: VisitMethod | null;
   owner_user_id: string | null;
   team_id: string | null;
   visit_at: string;
@@ -384,6 +398,107 @@ export interface HrDashboard {
   start_date: string;
   end_date: string;
   teams: HrTeamMetric[];
+  suppressed_team_count: number;
+}
+
+export interface VisitEffectivenessSummary {
+  completed_visits: number;
+  covered_customers: number;
+  assigned_customers: number;
+  coverage_rate: number;
+  linked_visits: number;
+  opportunity_coverage_rate: number;
+  repeat_groups: number;
+  progressed_groups: number;
+  push_rate: number;
+  no_progress_groups: number;
+  effective_visits: number;
+  effective_visit_rate: number;
+  avg_days_between_visits: number;
+  won_opportunities: number;
+}
+
+export interface VisitPersonMetric {
+  owner_user_id: string | null;
+  owner_name: string;
+  team_name: string | null;
+  visits: number;
+  covered_customers: number;
+  assigned_customers: number;
+  coverage_rate: number;
+  repeat_groups: number;
+  progressed_groups: number;
+  push_rate: number;
+  no_progress_groups: number;
+}
+
+export interface VisitTeamMetric {
+  team_id: string | null;
+  team_name: string;
+  visits: number;
+  covered_customers: number;
+  assigned_customers: number;
+  coverage_rate: number;
+  repeat_groups: number;
+  progressed_groups: number;
+  push_rate: number;
+  no_progress_groups: number;
+}
+
+export interface VisitSegmentMetric {
+  team_id: string | null;
+  team_name: string;
+  industry: string;
+  visits: number;
+  covered_customers: number;
+  repeat_groups: number;
+  progressed_groups: number;
+  push_rate: number;
+}
+
+export interface VisitRepeatGroup {
+  customer_id: string;
+  customer_name: string;
+  industry: string;
+  opportunity_id: string | null;
+  opportunity_name: string | null;
+  owner_user_id: string | null;
+  owner_name: string;
+  team_id: string | null;
+  team_name: string | null;
+  visit_count: number;
+  last_visit_at: string;
+  last_visit_id: string;
+  visit_ids: string[];
+  current_stage: string | null;
+  progressed: boolean;
+  progress_type: string | null;
+  progress_at: string | null;
+  progress_evidence: string | null;
+  no_progress_days: number;
+}
+
+export interface VisitDataQuality {
+  visits_missing_opportunity: number;
+  visits_missing_purpose: number;
+  visits_missing_method: number;
+  opportunities_missing_amount: number;
+  opportunities_missing_close: number;
+  stale_opportunities: number;
+}
+
+export interface VisitEffectiveness {
+  days: number;
+  start_date: string;
+  end_date: string;
+  progress_window_days: number;
+  definition_version: string;
+  summary: VisitEffectivenessSummary;
+  people: VisitPersonMetric[];
+  teams: VisitTeamMetric[];
+  segments: VisitSegmentMetric[];
+  repeat_groups: VisitRepeatGroup[];
+  data_quality: VisitDataQuality;
   suppressed_team_count: number;
 }
 

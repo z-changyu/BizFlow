@@ -68,12 +68,21 @@ async def test_visit_create_list_and_update(
         headers=headers,
     )
     contact_id = contact.json()["id"]
+    opportunity = await client.post(
+        "/api/opportunities",
+        json={"customer_id": customer_id, "name": "拜访关联商机"},
+        headers=headers,
+    )
+    opportunity_id = opportunity.json()["id"]
 
     created = await client.post(
         "/api/visits",
         json={
             "customer_id": customer_id,
             "primary_contact_id": contact_id,
+            "opportunity_id": opportunity_id,
+            "purpose": "needs_confirmed",
+            "method": "onsite",
             "visit_at": "2026-12-05T10:00:00+08:00",
             "raw_notes": "初次拜访",
         },
@@ -83,14 +92,23 @@ async def test_visit_create_list_and_update(
     visit_id = created.json()["id"]
     assert created.json()["status"] == "planned"
     assert created.json()["owner_user_id"] == str(sales.id)
+    assert created.json()["opportunity_id"] == opportunity_id
+    assert created.json()["purpose"] == "needs_confirmed"
+    assert created.json()["method"] == "onsite"
 
     updated = await client.patch(
         f"/api/visits/{visit_id}",
-        json={"status": "completed"},
+        json={
+            "status": "completed",
+            "purpose": "solution_demo",
+            "method": "remote",
+        },
         headers=headers,
     )
     assert updated.status_code == 200
     assert updated.json()["status"] == "completed"
+    assert updated.json()["purpose"] == "solution_demo"
+    assert updated.json()["method"] == "remote"
 
     listed = await client.get(f"/api/visits?customer_id={customer_id}")
     assert listed.status_code == 200

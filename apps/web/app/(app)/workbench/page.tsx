@@ -33,6 +33,7 @@ import {
   StatCard,
 } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
+import { VisitEffectivenessPanel } from "@/components/visit-effectiveness-panel";
 import { useAuth } from "@/lib/auth";
 import {
   isOverdue,
@@ -143,6 +144,8 @@ function BusinessWorkbench() {
         metrics={metrics.data}
         loading={metrics.isLoading}
       />
+
+      <VisitEffectivenessPanel />
 
       <BaselineSummary baselines={baselines.data ?? []} />
 

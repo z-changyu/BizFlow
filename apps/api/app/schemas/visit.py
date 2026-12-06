@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-from app.domain.enums import VisitStatus
+from app.domain.enums import VisitMethod, VisitPurpose, VisitStatus
 
 
 def _require_timezone(value: datetime) -> datetime:
@@ -17,6 +17,9 @@ def _require_timezone(value: datetime) -> datetime:
 class VisitCreate(BaseModel):
     customer_id: uuid.UUID
     primary_contact_id: uuid.UUID | None = None
+    opportunity_id: uuid.UUID | None = None
+    purpose: VisitPurpose | None = None
+    method: VisitMethod | None = None
     visit_at: datetime
     raw_notes: str | None = None
     status: VisitStatus = VisitStatus.PLANNED
@@ -29,6 +32,9 @@ class VisitCreate(BaseModel):
 
 class VisitUpdate(BaseModel):
     primary_contact_id: uuid.UUID | None = None
+    opportunity_id: uuid.UUID | None = None
+    purpose: VisitPurpose | None = None
+    method: VisitMethod | None = None
     visit_at: datetime | None = None
     raw_notes: str | None = None
     status: VisitStatus | None = None
@@ -55,6 +61,9 @@ class VisitOut(BaseModel):
     id: uuid.UUID
     customer_id: uuid.UUID
     primary_contact_id: uuid.UUID | None
+    opportunity_id: uuid.UUID | None
+    purpose: str | None
+    method: str | None
     owner_user_id: uuid.UUID | None
     team_id: uuid.UUID | None
     visit_at: datetime

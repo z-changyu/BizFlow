@@ -8,6 +8,8 @@ import type {
   StageCode,
   TaskPriority,
   TaskStatus,
+  VisitMethod,
+  VisitPurpose,
   VisitStatus,
 } from "@/lib/types";
 
@@ -74,6 +76,24 @@ export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = {
   planned: "计划中",
   completed: "已完成",
   cancelled: "已取消",
+};
+
+export const VISIT_PURPOSE_LABELS: Record<VisitPurpose, string> = {
+  first_contact: "首次接触",
+  needs_confirmed: "需求确认",
+  solution_demo: "方案演示",
+  commercial_negotiation: "商务谈判",
+  delivery_acceptance: "交付验收",
+  relationship: "关系维护",
+  other: "其他",
+};
+
+export const VISIT_METHOD_LABELS: Record<VisitMethod, string> = {
+  onsite: "上门",
+  remote: "远程会议",
+  phone: "电话",
+  email: "邮件",
+  other: "其他",
 };
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {

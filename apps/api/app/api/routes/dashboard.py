@@ -2,6 +2,7 @@
 
 import csv
 import io
+import uuid
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
@@ -24,12 +25,14 @@ from app.schemas.dashboard import (
     DashboardOverview,
     HrDashboard,
     StageMetric,
+    VisitEffectiveness,
 )
 from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.audit import write_audit
 from app.services.dashboard import business_metrics, hr_dashboard
+from app.services.visit_effectiveness import visit_effectiveness
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 dashboard_read = require_permission(PermissionKey.DASHBOARD_READ)
@@ -119,6 +122,25 @@ async def opportunity_stage_summary(
 ) -> list[StageMetric]:
     metrics_result = await business_metrics(db, principal, days)
     return metrics_result.stage_distribution
+
+
+@router.get("/visit-effectiveness", response_model=VisitEffectiveness)
+async def visit_effectiveness_metrics(
+    days: int = Query(90, ge=7, le=365),
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    industry: str | None = Query(None, max_length=80),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> VisitEffectiveness:
+    return await visit_effectiveness(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+    )
 
 
 @router.get("/hr", response_model=HrDashboard)

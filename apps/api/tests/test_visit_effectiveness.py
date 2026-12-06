@@ -1,0 +1,177 @@
+"""P7 visit effectiveness metrics tests."""
+
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import OpportunityHistory, OpportunityStageEvent, Team, Visit
+from app.security.rbac import ScopeType
+from app.services.visit_effectiveness import visit_effectiveness
+from tests.helpers import (
+    auth_headers,
+    create_customer,
+    create_opportunity,
+    create_user,
+    login,
+    make_principal,
+    seed_role,
+)
+
+
+async def _seed_visits(
+    db: AsyncSession, org: dict[str, Team]
+) -> dict[str, object]:
+    sales_role = await seed_role(db, "sales")
+    sales = await create_user(
+        db,
+        email="effect@test.dev",
+        role_code="sales",
+        team_id=org["east"].id,
+    )
+    customer = await create_customer(db, "效能客户", sales, org["east"])
+    other_customer = await create_customer(
+        db, "无进展客户", sales, org["east"]
+    )
+    opportunity = await create_opportunity(
+        db, customer, sales, org["east"], name="效能商机"
+    )
+    opportunity.status = "won"
+    opportunity.stage_code = "contract_signed"
+    now = datetime.now(UTC)
+    first = Visit(
+        customer_id=customer.id,
+        opportunity_id=opportunity.id,
+        purpose="needs_confirmed",
+        method="onsite",
+        owner_user_id=sales.id,
+        team_id=org["east"].id,
+        visit_at=now - timedelta(days=6),
+        status="completed",
+    )
+    second = Visit(
+        customer_id=customer.id,
+        opportunity_id=opportunity.id,
+        purpose="solution_demo",
+        method="remote",
+        owner_user_id=sales.id,
+        team_id=org["east"].id,
+        visit_at=now - timedelta(days=3),
+        status="completed",
+    )
+    other_one = Visit(
+        customer_id=other_customer.id,
+        owner_user_id=sales.id,
+        team_id=org["east"].id,
+        visit_at=now - timedelta(days=5),
+        status="completed",
+    )
+    other_two = Visit(
+        customer_id=other_customer.id,
+        owner_user_id=sales.id,
+        team_id=org["east"].id,
+        visit_at=now - timedelta(days=2),
+        status="completed",
+    )
+    unlinked = Visit(
+        customer_id=other_customer.id,
+        owner_user_id=sales.id,
+        team_id=org["east"].id,
+        visit_at=now - timedelta(days=1),
+        status="completed",
+    )
+    db.add_all([first, second, other_one, other_two, unlinked])
+    await db.flush()
+    db.add(
+        OpportunityStageEvent(
+            opportunity_id=opportunity.id,
+            from_stage="needs_confirmed",
+            to_stage="solution_demo",
+            changed_by=sales.id,
+            changed_at=now - timedelta(days=4),
+            source_visit_id=first.id,
+        )
+    )
+    db.add(
+        OpportunityHistory(
+            opportunity_id=opportunity.id,
+            field_group="amount",
+            changed_by=sales.id,
+            changed_at=now - timedelta(days=4),
+            source_visit_id=first.id,
+        )
+    )
+    await db.flush()
+    return {
+        "sales": sales,
+        "role": sales_role,
+        "customer": customer,
+        "opportunity": opportunity,
+        "visits": [first, second, other_one, other_two, unlinked],
+    }
+
+
+async def test_visit_effectiveness_endpoint(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness?days=90", headers=headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    summary = body["summary"]
+    assert summary["completed_visits"] == 5
+    assert summary["covered_customers"] == 2
+    assert summary["repeat_groups"] == 2
+    assert summary["progressed_groups"] == 1
+    assert summary["push_rate"] == 0.5
+    assert summary["no_progress_groups"] == 1
+    assert summary["linked_visits"] == 2
+    assert summary["opportunity_coverage_rate"] == 0.4
+    assert summary["effective_visits"] == 1
+    assert summary["won_opportunities"] == 1
+    assert body["data_quality"]["visits_missing_opportunity"] == 3
+    assert body["data_quality"]["visits_missing_purpose"] == 3
+    assert body["data_quality"]["visits_missing_method"] == 3
+    assert body["repeat_groups"][0]["visit_count"] >= 2
+    assert len(body["people"]) == 1
+    assert body["people"][0]["visits"] == 5
+    assert len(body["teams"]) == 1
+    assert len(body["segments"]) == 1
+
+
+async def test_visit_effectiveness_hr_hides_details(
+    db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await _seed_visits(db_session, org)
+    hr_role = await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="effect-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    principal = make_principal(hr, hr_role, ScopeType.ALL)
+
+    result = await visit_effectiveness(db_session, principal, 90)
+    assert result.people == []
+    assert result.repeat_groups == []
+    assert len(result.teams) == 1
+    assert result.summary.completed_visits == 5
+
+
+async def test_visit_effectiveness_filters_by_industry(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness?days=90&industry=不存在",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["summary"]["completed_visits"] == 0

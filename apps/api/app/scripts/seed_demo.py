@@ -451,6 +451,26 @@ async def seed_demo() -> int:
             opportunities[name] = opportunity
 
         opportunity_list = list(opportunities.values())
+        opportunity_by_customer: dict[uuid.UUID, Opportunity] = {}
+        for opportunity in opportunity_list:
+            opportunity_by_customer.setdefault(
+                opportunity.customer_id, opportunity
+            )
+        purposes = (
+            "first_contact",
+            "needs_confirmed",
+            "solution_demo",
+            "commercial_negotiation",
+            "delivery_acceptance",
+        )
+        methods = ("onsite", "remote", "phone", "email")
+        for index, visit in enumerate(visits.values()):
+            linked_opportunity = opportunity_by_customer.get(visit.customer_id)
+            if linked_opportunity is not None:
+                visit.opportunity_id = linked_opportunity.id
+            visit.purpose = purposes[index % len(purposes)]
+            visit.method = methods[index % len(methods)]
+
         for index, (title, email, due_days, status, priority) in enumerate(
             TASK_SPECS, start=1
         ):
@@ -521,6 +541,9 @@ async def seed_demo() -> int:
         if demo_visit is None:
             demo_visit = Visit(
                 customer_id=customers["华东制造"].id,
+                opportunity_id=opportunities["智能产线升级"].id,
+                purpose="needs_confirmed",
+                method="onsite",
                 owner_user_id=users["sales@bizflow.dev"].id,
                 team_id=teams["华东组"].id,
                 visit_at=datetime.now(UTC),
@@ -529,6 +552,10 @@ async def seed_demo() -> int:
             )
             db.add(demo_visit)
             await db.flush()
+        else:
+            demo_visit.opportunity_id = opportunities["智能产线升级"].id
+            demo_visit.purpose = "needs_confirmed"
+            demo_visit.method = "onsite"
 
         await db.commit()
         print(

@@ -1,7 +1,7 @@
 # BizFlow AI · 交接文档
 
 > 更新时间：2026-12-06
-> 交接范围：**P0、P1、P2、P3、P4、P5、P6 已完成**
+> 交接范围：**P0、P1、P2、P3、P4、P5、P6、P7 已完成**
 > 代码仓库：`~/projects/bizflow`（WSL 内），Windows 侧访问 `\\wsl$\Ubuntu-24.04\home\Squidward\projects\bizflow`
 > 远程仓库：https://github.com/z-changyu/BizFlow
 
@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。后端 **169 个测试通过**，前端 12 个路由构建成功，Playwright 3 条主路径通过。P6 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
+P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。P7 新增拜访效能：拜访关联商机、目的/方式、重复拜访推动率、无进展预警和数据质量卡。后端 **172 个测试通过**，前端 12 个路由构建成功，Playwright 3 条主路径通过。P6/P7 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
 
 ---
 
@@ -167,7 +167,7 @@ LLM_COST_CURRENCY=CNY
 | Token/费用 | `tests/test_agent_workflow.py`、`test_agent_run_api_returns_usage_and_cost` | 按 Run 累计 token；按单价计算费用；API 返回 usage/cost |
 | 前端 | `pnpm --filter web build` | 12 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
 | 迁移 | `0006` + `0007` + `0008` + `alembic check` | 幂等/Outbox/通知/费用/幂等 TTL，无 drift |
-| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **169 passed** |
+| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **172 passed** |
 
 ### 4.6 P5
 
@@ -182,7 +182,7 @@ LLM_COST_CURRENCY=CNY
 | Gold Dataset | `fixtures/gold_v1/` + `test_gold_eval.py` | 42 条；字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100% |
 | 人工基线 | `test_hr_can_record_baseline_and_business_can_read` | 交接次数、拜访到商机更新时间、HR 周报耗时；HR 写入，业务只读 |
 | 迁移 | `0009` + `0010` + `alembic check` | `agent_runs.llm_calls`、`metric_baselines`，无 drift |
-| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **169 passed** |
+| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **172 passed** |
 
 ### 4.7 P6
 
@@ -207,9 +207,29 @@ LLM_COST_CURRENCY=CNY
 | 演示数据 | `seed_demo.py`、`reset_demo.py` | 6 客户、12 拜访、10 商机、8 任务、4 附件、3 基线；demo 重置 |
 | 演示视频 | `docs/demo/bizflow-demo.webm` | 3 分 30 秒，带字幕，无旁白 |
 | 交付文档 | `docs/P6_DEMO.md` | 视频、DoD、Docker 命令 |
-| 全量测试 | `pytest -q` | **169 passed** |
+| 全量测试 | `pytest -q` | **172 passed** |
 
-### 4.8 迁移链
+### 4.8 P7 拜访效能
+
+目标：把“拜访量”拆成覆盖、重复拜访、已确认进展和无进展预警，避免只按拜访次数评价。
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| 数据模型 | `0012_visit_effectiveness`、`test_contacts_visits_api.py` | Visit 增加 opportunity_id/purpose/method；创建/编辑校验商机归属 |
+| 指标 | `visit_effectiveness.py`、`test_visit_effectiveness.py` | 覆盖率、商机覆盖率、重复拜访组、推动率、无进展、有效拜访率、平均间隔 |
+| 进展口径 | `OpportunityStageEvent` + `OpportunityHistory` | 只认已确认阶段/金额/签约时间变化；无 `source_visit_id` 时按时间窗口归因 |
+| 权限 | `test_visit_effectiveness.py` | 复用 owner/team scope；HR 只返回团队聚合，隐藏人员/客户明细 |
+| UI | `visit-effectiveness-panel.tsx`、`smoke.spec.ts` | KPI、漏斗、人效散点、团队表、重复拜访明细、数据质量卡 |
+| 全量测试 | `pytest -q` | **172 passed** |
+
+已知限制：
+
+- 历史拜访的 `opportunity_id/purpose/method` 为空，不回填、不猜测；先作为数据质量暴露。
+- 一次拜访目前只关联一个主商机；多商机场景后续加 `visit_opportunities` 关联表。
+- 无进展重复拜访暂不自动生成跟进任务，先做识别和人工处理。
+- 拜访效能暂未做 CSV 导出；先复用页面筛选和 HR 导出。
+
+### 4.9 迁移链
 
 ```
 0001  初始 14 张表
@@ -223,9 +243,10 @@ LLM_COST_CURRENCY=CNY
 0009  agent_runs.llm_calls
 0010  metric_baselines
 0011  customers/contacts/opportunities.deleted_at + deleted_by
+0012  visits.opportunity_id + purpose + method
 ```
 
-### 4.9 演示账号
+### 4.10 演示账号
 
 | 账号 | 密码 | 角色 | 团队 |
 |---|---|---|---|
@@ -266,7 +287,7 @@ bizflow/
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox、dashboard、fixtures
 │   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008 / 0009 / 0010
-│   └── tests/                       169 个测试
+│   └── tests/                       172 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox / cleanup_idempotency
 ├── apps/web/
 │   ├── app/
@@ -524,7 +545,7 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **169 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **172 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 12 个路由构建成功
 4. `cd apps/api && ../../.venv/bin/python -m app.scripts.evaluate_gold` → 42 cases，100% / 100% / 100%
 5. `cd apps/web && pnpm test:e2e` → 3 条主路径通过（首次需 `playwright install --with-deps chromium`）

@@ -92,7 +92,19 @@ class Visit(Base):
         sa.CheckConstraint(
             "status IN ('planned','completed','cancelled')", name="ck_visits_status"
         ),
+        sa.CheckConstraint(
+            "purpose IS NULL OR purpose IN "
+            "('first_contact','needs_confirmed','solution_demo',"
+            "'commercial_negotiation','delivery_acceptance','relationship','other')",
+            name="ck_visits_purpose",
+        ),
+        sa.CheckConstraint(
+            "method IS NULL OR method IN "
+            "('onsite','remote','phone','email','other')",
+            name="ck_visits_method",
+        ),
         sa.Index("ix_visits_customer", "customer_id"),
+        sa.Index("ix_visits_opportunity", "opportunity_id"),
         sa.Index("ix_visits_owner", "owner_user_id"),
         sa.Index("ix_visits_visit_at", "visit_at"),
         sa.Index(
@@ -118,6 +130,11 @@ class Visit(Base):
     team_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), sa.ForeignKey("teams.id", ondelete="SET NULL")
     )
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), sa.ForeignKey("opportunities.id", ondelete="SET NULL")
+    )
+    purpose: Mapped[str | None] = mapped_column(sa.String(40))
+    method: Mapped[str | None] = mapped_column(sa.String(20))
     visit_at: Mapped[datetime] = mapped_column(
         sa.TIMESTAMP(timezone=True), nullable=False
     )

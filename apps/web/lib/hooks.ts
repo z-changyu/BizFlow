@@ -20,6 +20,7 @@ import type {
   Task,
   UserSummary,
   Visit,
+  VisitEffectiveness,
 } from "@/lib/types";
 
 function qs(params: Record<string, string | number | boolean | undefined>) {
@@ -169,10 +170,22 @@ export function useDashboardMetrics(days = 90) {
   });
 }
 
+export function useVisitEffectiveness(
+  days = 90,
+  params: { team_id?: string; owner_id?: string; industry?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["dashboard", "visit-effectiveness", days, params],
+    queryFn: () =>
+      apiFetch<VisitEffectiveness>(
+        `/dashboard/visit-effectiveness?${qs({ days, ...params })}`,
+      ),
+  });
+}
+
 export function useHrDashboard(days = 90) {
   return useQuery({
-    queryKey: ["dashboard", "hr", days],
-    queryFn: () => apiFetch<HrDashboard>(`/dashboard/hr?days=${days}`),
+    queryKey: ["dashboard", "hr", days],    queryFn: () => apiFetch<HrDashboard>(`/dashboard/hr?days=${days}`),
   });
 }
 
