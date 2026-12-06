@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     pdf_max_pages: int = 80
     pdf_text_min_chars_per_page: int = 40
     ocr_page_timeout_seconds: int = 60
+    parse_max_memory_mb: int = 0
     ocr_model_dir: str = "./models/rapidocr"
     object_storage_mode: str = "local"
     object_storage_root: str = "./uploads"

@@ -1,8 +1,9 @@
 """Contact CRUD, scoped through the owning customer."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from app.security.principal import Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.access import get_scoped_contact, get_scoped_customer
+from app.services.audit import write_audit
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 contact_read = require_permission(PermissionKey.CONTACT_READ)
@@ -31,6 +33,10 @@ async def list_contacts(
     stmt = (
         select(Contact)
         .join(Customer, Customer.id == Contact.customer_id)
+        .where(
+            Contact.deleted_at.is_(None),
+            Customer.deleted_at.is_(None),
+        )
         .order_by(Contact.created_at.desc(), Contact.id)
         .limit(limit)
         .offset(offset)
@@ -89,3 +95,28 @@ async def update_contact(
         setattr(contact, key, value)
     await db.commit()
     return contact
+
+
+@router.delete("/{contact_id}", status_code=204)
+async def delete_contact(
+    contact_id: uuid.UUID,
+    principal: Principal = Depends(contact_write),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    contact = await get_scoped_contact(db, contact_id, principal)
+    contact.deleted_at = datetime.now(UTC)
+    contact.deleted_by = principal.user.id
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="contact.delete",
+        entity_type="contact",
+        entity_id=contact.id,
+        before_snapshot={
+            "customer_id": str(contact.customer_id),
+            "name": contact.name,
+            "title": contact.title,
+        },
+    )
+    await db.commit()
+    return Response(status_code=204)

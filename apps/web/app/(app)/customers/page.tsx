@@ -2,7 +2,8 @@
 
 import { useDeferredValue, useState } from "react";
 import Link from "next/link";
-import { Search, UserPlus } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Search, Trash2, UserPlus } from "lucide-react";
 
 import { CustomerForm } from "@/components/forms/customer-form";
 import {
@@ -16,15 +17,32 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCustomers, useUserMap } from "@/lib/hooks";
 
 export default function CustomersPage() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const deferredSearch = useDeferredValue(search);
+
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/customers/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["customers"] });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof ApiError ? err.message : "删除失败，请稍后重试",
+      );
+    },
+  });
 
   const customers = useCustomers({
     q: deferredSearch || undefined,
@@ -48,6 +66,7 @@ export default function CustomersPage() {
       />
 
       {customers.error ? <Alert>{customers.error.message}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
@@ -134,12 +153,30 @@ export default function CustomersPage() {
                         v{customer.version}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <Link
-                          href={`/customers/${customer.id}`}
-                          className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
-                        >
-                          详情
-                        </Link>
+                        <div className="flex items-center justify-end gap-3">
+                          <Link
+                            href={`/customers/${customer.id}`}
+                            className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                          >
+                            详情
+                          </Link>
+                          <button
+                            type="button"
+                            className="text-slate-400 transition hover:text-rose-600"
+                            title="删除客户"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `确认删除「${customer.name}」及其联系人、拜访和商机？`,
+                                )
+                              ) {
+                                remove.mutate(customer.id);
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

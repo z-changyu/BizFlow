@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 
 import { OpportunityForm } from "@/components/forms/opportunity-form";
 import {
@@ -90,6 +90,20 @@ export default function OpportunitiesPage() {
           : "阶段更新失败，请刷新后重试",
       );
       void queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/opportunities/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof ApiError ? err.message : "删除商机失败，请稍后重试",
+      );
     },
   });
 
@@ -235,9 +249,28 @@ export default function OpportunitiesPage() {
                         <span className="truncate text-[10px] text-slate-400">
                           {userMap.get(opportunity.owner_user_id ?? "") ?? "—"}
                         </span>
-                        <Badge tone={STATUS_TONES[opportunity.status]}>
-                          {OPPORTUNITY_STATUS_LABELS[opportunity.status]}
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={STATUS_TONES[opportunity.status]}>
+                            {OPPORTUNITY_STATUS_LABELS[opportunity.status]}
+                          </Badge>
+                          <button
+                            type="button"
+                            className="text-slate-300 transition hover:text-rose-600"
+                            title="删除商机"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (
+                                window.confirm(
+                                  `确认删除商机「${opportunity.name}」？`,
+                                )
+                              ) {
+                                remove.mutate(opportunity.id);
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </article>
                   ))}

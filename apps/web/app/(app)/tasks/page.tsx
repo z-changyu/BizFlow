@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Pencil, Plus, RotateCcw } from "lucide-react";
+import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 
 import { TaskForm } from "@/components/forms/task-form";
 import {
@@ -75,6 +75,18 @@ export default function TasksPage() {
     },
     onError: (err) => {
       setError(err instanceof ApiError ? err.message : "更新失败，请稍后重试");
+    },
+  });
+
+  const cancelTask = useMutation({
+    mutationFn: (task: Task) =>
+      apiFetch<void>(`/tasks/${task.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : "取消失败，请稍后重试");
     },
   });
 
@@ -221,6 +233,21 @@ export default function TasksPage() {
                       <Pencil className="h-3.5 w-3.5" />
                       编辑
                     </Button>
+                    {task.status !== "cancelled" ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          if (window.confirm(`确认取消「${task.title}」？`)) {
+                            cancelTask.mutate(task);
+                          }
+                        }}
+                        loading={cancelTask.isPending}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        取消
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </Card>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarPlus,
@@ -12,6 +12,7 @@ import {
   Phone,
   Plus,
   Target,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 
@@ -31,7 +32,7 @@ import {
   Skeleton,
   cn,
 } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   STAGE_BADGES,
@@ -51,9 +52,11 @@ export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [visitOpen, setVisitOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
 
@@ -68,6 +71,20 @@ export default function CustomerDetailPage() {
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
+
+  const removeContact = useMutation({
+    mutationFn: (contactId: string) =>
+      apiFetch<void>(`/contacts/${contactId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setDeleteError(null);
+      void queryClient.invalidateQueries({ queryKey: ["contacts"] });
+    },
+    onError: (err) => {
+      setDeleteError(
+        err instanceof ApiError ? err.message : "删除联系人失败",
+      );
+    },
+  });
 
   const customer = customerQuery.data;
   const contactMap = new Map(
@@ -108,6 +125,7 @@ export default function CustomerDetailPage() {
 
   return (
     <div className="space-y-6">
+      {deleteError ? <Alert>{deleteError}</Alert> : null}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
           <Link
@@ -200,6 +218,22 @@ export default function CustomerDetailPage() {
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         编辑
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `确认删除联系人「${contact.name}」？`,
+                            )
+                          ) {
+                            removeContact.mutate(contact.id);
+                          }
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        删除
                       </Button>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">

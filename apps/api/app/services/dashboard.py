@@ -104,6 +104,7 @@ async def business_metrics(
                     func.sum(AMOUNT_EXPR).label("amount_total"),
                     func.count(AMOUNT_EXPR).label("amount_known"),
                 )
+                .where(Opportunity.deleted_at.is_(None))
                 .group_by(Opportunity.stage_code)
                 .order_by(Opportunity.stage_code),
                 owner_column=Opportunity.owner_user_id,
@@ -183,7 +184,8 @@ async def _stage_dwell(
     opportunities = (
         await db.execute(
             _scoped(
-                select(Opportunity.id, Opportunity.stage_code, Opportunity.created_at),
+                select(Opportunity.id, Opportunity.stage_code, Opportunity.created_at)
+                .where(Opportunity.deleted_at.is_(None)),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
                 principal=principal,
@@ -279,7 +281,10 @@ async def _team_metrics(
             _scoped(
                 select(func.count())
                 .select_from(Opportunity)
-                .where(Opportunity.team_id == team.id),
+                .where(
+                    Opportunity.team_id == team.id,
+                    Opportunity.deleted_at.is_(None),
+                ),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
                 principal=principal,
@@ -288,7 +293,8 @@ async def _team_metrics(
         amount_total = await db.scalar(
             _scoped(
                 select(func.sum(AMOUNT_EXPR)).where(
-                    Opportunity.team_id == team.id
+                    Opportunity.team_id == team.id,
+                    Opportunity.deleted_at.is_(None),
                 ),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
@@ -349,7 +355,10 @@ async def hr_dashboard(
         opportunity_count = await db.scalar(
             select(func.count())
             .select_from(Opportunity)
-            .where(Opportunity.team_id == team.id)
+            .where(
+                Opportunity.team_id == team.id,
+                Opportunity.deleted_at.is_(None),
+            )
         )
         if int(visit_count or 0) + int(opportunity_count or 0) < SUPPRESS_MIN_EVENTS:
             suppressed += 1
@@ -357,7 +366,10 @@ async def hr_dashboard(
         stage_rows = (
             await db.execute(
                 select(Opportunity.stage_code, func.count())
-                .where(Opportunity.team_id == team.id)
+                .where(
+                    Opportunity.team_id == team.id,
+                    Opportunity.deleted_at.is_(None),
+                )
                 .group_by(Opportunity.stage_code)
             )
         ).all()

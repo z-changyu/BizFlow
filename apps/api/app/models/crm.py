@@ -19,6 +19,7 @@ class Customer(Base):
         sa.Index("ix_customers_owner", "owner_user_id"),
         sa.Index("ix_customers_team", "team_id"),
         sa.Index("ix_customers_name", "name"),
+        sa.Index("ix_customers_deleted_at", "deleted_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -46,11 +47,18 @@ class Customer(Base):
         server_default=sa.text("now()"),
         onupdate=sa.func.now(),
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.TIMESTAMP(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class Contact(Base):
     __tablename__ = "contacts"
-    __table_args__ = (sa.Index("ix_contacts_customer", "customer_id"),)
+    __table_args__ = (
+        sa.Index("ix_contacts_customer", "customer_id"),
+        sa.Index("ix_contacts_deleted_at", "deleted_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
@@ -71,6 +79,10 @@ class Contact(Base):
         nullable=False,
         server_default=sa.text("now()"),
         onupdate=sa.func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.TIMESTAMP(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL")
     )
 
 

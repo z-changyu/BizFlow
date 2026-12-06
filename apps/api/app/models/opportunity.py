@@ -56,6 +56,7 @@ class Opportunity(Base):
         sa.Index("ix_opportunities_customer", "customer_id"),
         sa.Index("ix_opportunities_owner", "owner_user_id"),
         sa.Index("ix_opportunities_team_stage", "team_id", "stage_code"),
+        sa.Index("ix_opportunities_deleted_at", "deleted_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -99,6 +100,10 @@ class Opportunity(Base):
         nullable=False,
         server_default=sa.text("now()"),
         onupdate=sa.func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.TIMESTAMP(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL")
     )
 
 

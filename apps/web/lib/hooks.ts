@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -207,6 +208,28 @@ export function useAgentRun(runId: string) {
       return status === "queued" || status === "running" ? 2000 : false;
     },
   });
+}
+
+export function useAgentRunEvents(runId: string | undefined, enabled = true) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!runId || !enabled || typeof window === "undefined") return;
+    const source = new EventSource(`/api/agent-runs/${runId}/events`);
+    const refresh = () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["agent-runs", runId],
+      });
+    };
+    const onDone = () => {
+      refresh();
+      source.close();
+    };
+    source.addEventListener("agent.node.completed", refresh);
+    source.addEventListener("agent.run.completed", onDone);
+    source.addEventListener("agent.run.failed", onDone);
+    return () => source.close();
+  }, [runId, enabled, queryClient]);
 }
 
 export function useOpportunity(opportunityId?: string | null) {

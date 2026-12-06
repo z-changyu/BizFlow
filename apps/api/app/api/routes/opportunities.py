@@ -1,15 +1,16 @@
 """Opportunity CRUD; writes go through OpportunityWriteService."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permission
 from app.db.session import get_session
 from app.domain.opportunity import OpportunityChanges, OpportunityStatus, StageCode
-from app.models import Opportunity, OpportunityStageEvent
+from app.models import FollowupTask, Opportunity, OpportunityStageEvent
 from app.schemas.opportunity import (
     OpportunityCreate,
     OpportunityOut,
@@ -42,6 +43,7 @@ async def list_opportunities(
 ) -> list[Opportunity]:
     stmt = (
         select(Opportunity)
+        .where(Opportunity.deleted_at.is_(None))
         .order_by(Opportunity.created_at.desc(), Opportunity.id)
         .limit(limit)
         .offset(offset)
@@ -149,3 +151,38 @@ async def list_stage_events(
         .order_by(OpportunityStageEvent.changed_at.asc(), OpportunityStageEvent.id)
     )
     return list((await db.execute(stmt)).scalars().all())
+
+
+@router.delete("/{opportunity_id}", status_code=204)
+async def delete_opportunity(
+    opportunity_id: uuid.UUID,
+    principal: Principal = Depends(opportunity_write),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    opportunity = await get_scoped_opportunity(db, opportunity_id, principal)
+    now = datetime.now(UTC)
+    opportunity.deleted_at = now
+    opportunity.deleted_by = principal.user.id
+    await db.execute(
+        update(FollowupTask)
+        .where(
+            FollowupTask.opportunity_id == opportunity.id,
+            FollowupTask.status == "open",
+        )
+        .values(status="cancelled")
+    )
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="opportunity.delete",
+        entity_type="opportunity",
+        entity_id=opportunity.id,
+        before_snapshot={
+            "name": opportunity.name,
+            "customer_id": str(opportunity.customer_id),
+            "stage_code": opportunity.stage_code,
+            "status": opportunity.status,
+        },
+    )
+    await db.commit()
+    return Response(status_code=204)

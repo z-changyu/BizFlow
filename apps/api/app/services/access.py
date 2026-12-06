@@ -31,7 +31,10 @@ def _apply_scope(stmt, *, owner_column, team_column, principal: Principal):
 async def get_scoped_customer(
     db: AsyncSession, customer_id: uuid.UUID, principal: Principal
 ) -> Customer:
-    stmt = select(Customer).where(Customer.id == customer_id)
+    stmt = select(Customer).where(
+        Customer.id == customer_id,
+        Customer.deleted_at.is_(None),
+    )
     stmt = _apply_scope(
         stmt,
         owner_column=Customer.owner_user_id,
@@ -50,7 +53,11 @@ async def get_scoped_contact(
     stmt = (
         select(Contact)
         .join(Customer, Customer.id == Contact.customer_id)
-        .where(Contact.id == contact_id)
+        .where(
+            Contact.id == contact_id,
+            Contact.deleted_at.is_(None),
+            Customer.deleted_at.is_(None),
+        )
     )
     stmt = _apply_scope(
         stmt,
@@ -83,7 +90,10 @@ async def get_scoped_visit(
 async def get_scoped_opportunity(
     db: AsyncSession, opportunity_id: uuid.UUID, principal: Principal
 ) -> Opportunity:
-    stmt = select(Opportunity).where(Opportunity.id == opportunity_id)
+    stmt = select(Opportunity).where(
+        Opportunity.id == opportunity_id,
+        Opportunity.deleted_at.is_(None),
+    )
     stmt = _apply_scope(
         stmt,
         owner_column=Opportunity.owner_user_id,

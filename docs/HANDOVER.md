@@ -9,7 +9,7 @@
 
 ## 1. 一句话现状
 
-P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。后端 **163 个测试通过**，前端 12 个路由构建成功，Playwright 3 条主路径通过。P6 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
+P6 已完成：CI、Docker Compose（含 MinIO/Nginx）、安全响应头与日志脱敏、Playwright 主路径、FIXTURE 无网络演示、demo 重置脚本与交付文档全部落地。后端 **169 个测试通过**，前端 12 个路由构建成功，Playwright 3 条主路径通过。P6 未调用真实模型，累计 API 费用仍为 **¥0.0148**。**后续进入真实数据验收与运营迭代。**
 
 ---
 
@@ -167,7 +167,7 @@ LLM_COST_CURRENCY=CNY
 | Token/费用 | `tests/test_agent_workflow.py`、`test_agent_run_api_returns_usage_and_cost` | 按 Run 累计 token；按单价计算费用；API 返回 usage/cost |
 | 前端 | `pnpm --filter web build` | 12 个路由构建成功，新增 `/agent-runs/[id]`、`/notifications`、`/outbox` |
 | 迁移 | `0006` + `0007` + `0008` + `alembic check` | 幂等/Outbox/通知/费用/幂等 TTL，无 drift |
-| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **163 passed** |
+| 全量测试 | `pytest -q` | P4 阶段 **145 passed**；当前全量 **169 passed** |
 
 ### 4.6 P5
 
@@ -179,10 +179,10 @@ LLM_COST_CURRENCY=CNY
 | 看板前端 | 浏览器验收 | 经理看板渲染金额/趋势/阶段/停留/团队；HR 可录入基线 |
 | Fixture 录制 | `tests/test_fixture_replay.py` | 输入、LLM 调用、输出、Diff、事件、证据、版本元数据 |
 | Replay | 同一测试 | 不访问外部模型；Diff 可重复；业务表零写入 |
-| Gold Dataset | `fixtures/gold_v1/` + `test_gold_eval.py` | 30 条；字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100% |
+| Gold Dataset | `fixtures/gold_v1/` + `test_gold_eval.py` | 42 条；字段准确率 100%、Evidence 定位率 100%、unknown 覆盖 100% |
 | 人工基线 | `test_hr_can_record_baseline_and_business_can_read` | 交接次数、拜访到商机更新时间、HR 周报耗时；HR 写入，业务只读 |
 | 迁移 | `0009` + `0010` + `alembic check` | `agent_runs.llm_calls`、`metric_baselines`，无 drift |
-| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **163 passed** |
+| 全量测试 | `pytest -q` | P5 阶段 **153 passed**；当前全量 **169 passed** |
 
 ### 4.7 P6
 
@@ -197,11 +197,17 @@ LLM_COST_CURRENCY=CNY
 | 附件下载 | `test_download_attachment_returns_bytes_and_audits` | 权限校验、原文件下载、`attachment.download` 审计 |
 | HR 导出 | `test_hr_can_export_csv_and_audit` | CSV 白名单聚合、`hr.export` 审计 |
 | 解析限制 | `test_pdf_page_limit_is_partial` | PDF 页数上限、OCR 页级超时 |
+| 删除/取消 | `test_delete_api.py` | 客户级联软删、联系人/商机软删、任务取消、审计 |
+| 角色/团队审计 | `test_user_admin.py` | 管理员改角色/团队，`user.role_team.update` 审计，非管理员 403 |
+| 前端 SSE | `useAgentRunEvents` | AgentRun 页面订阅 SSE，保留 2 秒轮询兜底 |
+| 解析内存 | `test_parse_memory.py` | `PARSE_MAX_MEMORY_MB` + `RLIMIT_AS`，Compose 设 1024MB |
+| Gold | `fixtures/gold_v1/` | 42 条，覆盖多商机、客户未匹配、仅联系人、unknown 无值 |
 | E2E | `apps/web/e2e/smoke.spec.ts` | 3 条：经理看板、HR 看板/CSV、销售拜访列表 |
 | FIXTURE 无网络 | `test_fixture_mode_runs_without_network`、`demo_fixture.py` | 无 LLM Key、无外网可完成 AgentRun |
 | 演示数据 | `seed_demo.py`、`reset_demo.py` | 6 客户、12 拜访、10 商机、8 任务、4 附件、3 基线；demo 重置 |
-| 交付文档 | `docs/P6_DEMO.md` | 3—5 分钟视频脚本、DoD、Docker 命令 |
-| 全量测试 | `pytest -q` | **163 passed** |
+| 演示视频 | `docs/demo/bizflow-demo.webm` | 3 分 30 秒，带字幕，无旁白 |
+| 交付文档 | `docs/P6_DEMO.md` | 视频、DoD、Docker 命令 |
+| 全量测试 | `pytest -q` | **169 passed** |
 
 ### 4.8 迁移链
 
@@ -216,6 +222,7 @@ LLM_COST_CURRENCY=CNY
 0008  idempotency_records.expires_at + 索引
 0009  agent_runs.llm_calls
 0010  metric_baselines
+0011  customers/contacts/opportunities.deleted_at + deleted_by
 ```
 
 ### 4.9 演示账号
@@ -259,7 +266,7 @@ bizflow/
 │   │   ├── security/                passwords、sessions、csrf、rbac、scope、principal
 │   │   └── services/                access、audit、opportunity_write、attachments、storage、review、outbox、dashboard、fixtures
 │   ├── alembic/versions/            0001 / 0002 / 0003 / 0004 / 0005 / 0006 / 0007 / 0008 / 0009 / 0010
-│   └── tests/                       163 个测试
+│   └── tests/                       169 个测试
 ├── apps/worker/                     ARQ 三队列；parse_attachment / run_agent / deliver_outbox / cleanup_idempotency
 ├── apps/web/
 │   ├── app/
@@ -346,20 +353,15 @@ bizflow/
 21. **没有跨 Run 费用汇总**：P5 看板已聚合商机金额，但 LLM 费用仍只按 AgentRun 记录，未按用户/团队/时间窗聚合，也无预算告警。
 22. **看板团队聚合是 N+1 查询**：每个团队分别查成员/拜访/商机/金额/逾期；团队数量大时需要改成一次 group by。
 23. **阶段停留的当前阶段用 `now()`**：同一指标随时间变化，历史快照不可复现；需要把指标计算时间固定到查询参数。
-24. **Gold Dataset 是模板生成**：30 条覆盖规则与字段，但不是真实业务样本；P6 需要替换/补充真实脱敏数据。
+24. **Gold Dataset 是模板生成**：42 条覆盖规则与字段，但不是真实业务样本；P6 需要替换/补充真实脱敏数据。
 25. **Replay 依赖当前数据库上下文**：fixture 只记录 Agent 输入/输出，不包含客户、附件页、商机的完整快照；数据变化后回放 Diff 可能漂移。
 26. **人工基线采集粒度不足**：`sample_size` 默认 1，没有采集周期、口径和团队字段；需要补结构化采集表单。
 27. **HR 小样本阈值硬编码 3**：`SUPPRESS_MIN_EVENTS = 3`，不同业务规模需要配置化。
 28. **Docker Compose 未在本机实际启动**：当前 WSL 没有 Docker；按用户要求不实际执行，只做 YAML 解析、构建路径与代码路径测试。
 29. **MinIO 只做了 Fake 客户端测试**：真实 MinIO 的桶策略、网络超时、并发上传需在交付环境验证。
-30. **演示视频未录制**：`docs/P6_DEMO.md` 提供 3—5 分钟脚本与 DoD，视频由项目负责人录制。
-31. **生产 TLS/备份/告警未实现**：Compose 提供 HTTP + Nginx，生产需在外层 TLS 终止、备份 PostgreSQL/MinIO、接入告警。
-32. **看板团队聚合仍是 N+1**：P6 未改；团队数量大时需一次 group by。
-33. **CI 尚未在 GitHub 实际跑过**：工作流已提交，首次 push 后需看 Actions 结果；本地等价命令全部通过。
-34. **客户/联系人/商机没有删除接口**：只有拜访是软删除；任务用 `cancelled` 状态。指南 P1 的“CRUD”若按字面要求删除，仍缺这一块。
-35. **解析内存上限未强制**：已限制文件大小、附件数、PDF 页数、OCR 页级超时和并发，但没有 `RLIMIT_AS`/子进程级内存上限。
-36. **前端 AgentRun 进度仍轮询**：SSE 服务端已支持 `Last-Event-ID`，但 `/agent-runs/[id]` 仍用 2 秒轮询；可改为 EventSource。
-37. **Gold 仍是模板数据**：30 条覆盖规则与边界，但不是真实业务样本；上线前需用脱敏真实数据替换或补足。
+30. **生产 TLS/备份/告警未实现**：Compose 提供 HTTP + Nginx，生产需在外层 TLS 终止、备份 PostgreSQL/MinIO、接入告警。
+31. **CI 尚未在 GitHub 实际跑过**：工作流已提交，首次 push 后需看 Actions 结果；本地等价命令全部通过。
+32. **Gold 仍是模板数据**：42 条覆盖规则与边界，但不是真实业务样本；上线前需用脱敏真实数据替换或补足。
 
 ---
 
@@ -373,12 +375,14 @@ bizflow/
 - 部署：`infra/docker-compose.yml` 包含 web、api、worker-parse、worker-agent、worker-notify、postgres、redis、minio、nginx；`infra/docker-compose.fixture.yml` 切换无网络模式。
 - 存储：本地文件系统与 MinIO/S3 双模式；解析时临时物化对象。
 - 安全：安全响应头、日志脱敏、生产配置校验、上传前置大小限制、CSRF/权限/幂等/并发/通知失败测试。
-- SSE：`/api/agent-runs/{id}/events` 支持 `Last-Event-ID` 续传、15 秒 keep-alive，完成/失败后关闭。
-- 附件：新增原文件下载与 `attachment.download` 审计；HR 看板新增 CSV 导出与 `hr.export` 审计。
-- 解析：PDF 页数上限、OCR 页级超时；`image_bbox` 证据定位校验。
-- E2E：`apps/web/e2e/smoke.spec.ts` 覆盖经理看板、HR 看板/CSV、销售拜访列表。
-- FIXTURE：`APP_MODE=FIXTURE` + `ReplayProvider`；`demo_fixture.py` 无 LLM Key、无外网完成 AgentRun。
+- 删除：客户/联系人/商机软删除 + 任务取消 + 删除审计；客户删除级联隐藏联系人、拜访、商机和任务。
+- 角色/团队：管理员 `PATCH /api/users/{id}` 更新角色/团队并写 `user.role_team.update` 审计。
+- SSE：服务端 `Last-Event-ID` 续传 + 15 秒 keep-alive；前端 `useAgentRunEvents` 订阅，轮询兜底。
+- 附件：原文件下载与 `attachment.download` 审计；HR CSV 导出与 `hr.export` 审计。
+- 解析：PDF 页数上限、OCR 页级超时、`PARSE_MAX_MEMORY_MB` + `RLIMIT_AS`、`image_bbox` 证据校验。
+- Gold：42 条，覆盖多商机、客户未匹配、仅联系人、unknown 无值等边界。
 - 演示数据：6 客户、12 拜访、10 商机（五阶段/单值/区间/unknown）、8 任务、4 附件、3 人工基线。
+- 视频：`docs/demo/bizflow-demo.webm`，3 分 30 秒带字幕演示。
 
 ### 后续运营迭代
 
@@ -520,13 +524,14 @@ wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/projects/bizflow && git log --oneline -1'
 然后依次确认：
 
 1. `pg_isready` 与 `redis-cli ping` 都正常（否则 `sudo systemctl start postgresql redis-server`）
-2. `cd apps/api && ../../.venv/bin/pytest -q` → **163 passed**
+2. `cd apps/api && ../../.venv/bin/pytest -q` → **169 passed**
 3. `cd ~/projects/bizflow && pnpm --filter web build` → 12 个路由构建成功
-4. `cd apps/api && ../../.venv/bin/python -m app.scripts.evaluate_gold` → 30 cases，100% / 100% / 100%
+4. `cd apps/api && ../../.venv/bin/python -m app.scripts.evaluate_gold` → 42 cases，100% / 100% / 100%
 5. `cd apps/web && pnpm test:e2e` → 3 条主路径通过（首次需 `playwright install --with-deps chromium`）
-6. `cd apps/api && APP_MODE=FIXTURE ../../.venv/bin/python -m app.scripts.demo_fixture` → 无外网 AgentRun 完成
-7. `docker compose --env-file .env.docker -f infra/docker-compose.yml up --build` → 打开 `http://localhost:8080`
-8. 读本文件、`docs/P6_DEMO.md` + 指南 V1.3 第 5、6、7、8 章
-9. 进入第 8 节“后续运营迭代”第 1 项
+6. `cd apps/web && pnpm demo:video` → 重新录制 3 分 30 秒演示视频
+7. `cd apps/api && APP_MODE=FIXTURE ../../.venv/bin/python -m app.scripts.demo_fixture` → 无外网 AgentRun 完成
+8. `docker compose --env-file .env.docker -f infra/docker-compose.yml up --build` → 打开 `http://localhost:8080`
+9. 读本文件、`docs/P6_DEMO.md` + 指南 V1.3 第 5、6、7、8 章
+10. 进入第 8 节“后续运营迭代”第 1 项
 
 有任何与前文描述不符的现象，优先怀疑环境而非代码——P0—P6 的每一条都是有实测输出的。

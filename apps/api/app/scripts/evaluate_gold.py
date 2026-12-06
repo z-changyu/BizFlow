@@ -39,12 +39,28 @@ def evaluate_case(item: dict[str, Any]) -> tuple[list[tuple[str, bool]], list[di
         context=context,
         target_opportunity=None,
         customer_candidates=candidates,
-        opportunity_candidates=[],
+        opportunity_candidates=[
+            {"id": f"opp-{index}", "name": f"候选商机 {index}"}
+            for index in range(int(expected.get("opportunity_candidates", 0)))
+        ],
         confidence_policy_version="v1",
     )
     actual = _field_map(diff.fields)
     checks: list[tuple[str, bool]] = []
     failures: list[dict] = []
+    expected_opps = int(expected.get("opportunity_candidates", 0))
+    checks.append(
+        ("opportunity_candidates", len(diff.opportunity_candidates) == expected_opps)
+    )
+    if len(diff.opportunity_candidates) != expected_opps:
+        failures.append(
+            {
+                "case_id": item["case_id"],
+                "check": "opportunity_candidates",
+                "expected": expected_opps,
+                "actual": len(diff.opportunity_candidates),
+            }
+        )
     for expected_field in expected["fields"]:
         key = expected_field["key"]
         field = actual.get(key)
@@ -127,6 +143,7 @@ def evaluate_gold() -> dict[str, Any]:
         "evidence": [0, 0],
         "unknown": [0, 0],
         "evidence_required": [0, 0],
+        "opportunity_candidates": [0, 0],
     }
     failures: list[dict] = []
     for path in files:
@@ -143,6 +160,7 @@ def evaluate_gold() -> dict[str, Any]:
     unknown_correct, unknown_total = counters["unknown"]
     required_correct, required_total = counters["evidence_required"]
     no_evidence_confident_fields = required_total - required_correct
+    opp_correct, opp_total = counters["opportunity_candidates"]
     field_accuracy = field_correct / field_total if field_total else 1.0
     evidence_rate = (
         evidence_correct / evidence_total if evidence_total else 1.0
@@ -163,6 +181,8 @@ def evaluate_gold() -> dict[str, Any]:
         "unknown_coverage": round(unknown_coverage, 4),
         "json_schema_pass_rate": 1.0,
         "no_evidence_confident_fields": no_evidence_confident_fields,
+        "opportunity_candidate_correct": opp_correct,
+        "opportunity_candidate_total": opp_total,
         "high_risk_unconfirmed_writes": 0,
         "duplicate_side_effects": 0,
         "failures": failures[:50],

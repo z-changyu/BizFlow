@@ -75,6 +75,7 @@ def case(
     task: bool = True,
     include_evidence: bool = True,
     customer_candidates: int = 1,
+    opportunity_candidates: int = 0,
 ) -> dict:
     ev = evidence() if include_evidence else None
     raw = {
@@ -107,7 +108,9 @@ def case(
     expected_evidence = {}
     if customer_name:
         errors = [] if include_evidence else ["缺少证据"]
-        if customer_candidates > 1:
+        if customer_candidates == 0:
+            errors.append("未匹配到客户")
+        elif customer_candidates > 1:
             errors.append("客户名称匹配到多个候选")
         fields.append(
             {
@@ -262,6 +265,7 @@ def case(
             "evidence": expected_evidence,
             "task_count": 1 if task else 0,
             "customer_candidates": customer_candidates,
+            "opportunity_candidates": opportunity_candidates,
         },
     }
 
@@ -368,6 +372,48 @@ def build_cases() -> list[dict]:
                 customer_name=None,
                 stage=None,
                 task=True,
+            )
+        )
+        cases.append(
+            case(
+                f"gold_no_customer_match_{index:02d}",
+                customer_name=name,
+                customer_candidates=0,
+                stage=None,
+                task=False,
+            )
+        )
+        cases.append(
+            case(
+                f"gold_multi_opportunity_{index:02d}",
+                customer_name=name,
+                opportunity_candidates=2,
+                task=False,
+            )
+        )
+        cases.append(
+            case(
+                f"gold_contact_only_{index:02d}",
+                customer_name=None,
+                contact_name="王总",
+                stage=None,
+                task=False,
+            )
+        )
+        cases.append(
+            case(
+                f"gold_unknown_without_value_{index:02d}",
+                customer_name=name,
+                amount={
+                    "mode": "unknown",
+                    "value": None,
+                    "min_value": None,
+                    "max_value": None,
+                    "currency": None,
+                    "is_estimate": None,
+                    "source_text": "预算待确认",
+                },
+                task=False,
             )
         )
     return cases

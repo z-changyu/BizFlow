@@ -1,0 +1,79 @@
+{
+  "case_id": "gold_no_customer_match_02",
+  "fixture_version": 1,
+  "input": {
+    "customer": {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "远山制造"
+    },
+    "visit": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "visit_at": "2026-12-05T10:00:00+08:00",
+      "primary_contact_name": null
+    },
+    "attachments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "filename": "notes.pdf",
+        "pages": [
+          {
+            "page_no": 1,
+            "text": "客户确认需求。"
+          }
+        ],
+        "blocks": []
+      }
+    ],
+    "pages": [
+      {
+        "attachment_id": "00000000-0000-0000-0000-000000000001",
+        "page_no": 1,
+        "text": "客户确认需求。"
+      }
+    ],
+    "blocks": [],
+    "context_truncated": false
+  },
+  "raw_output": {
+    "customer_name": "远山制造",
+    "customer_evidence": {
+      "attachment_id": "00000000-0000-0000-0000-000000000001",
+      "locator_type": "page",
+      "locator": {
+        "page_no": 1
+      },
+      "source_text": "客户确认需求，预算与签约计划见纪要。"
+    },
+    "contact_name": null,
+    "contact_evidence": null,
+    "stage_code": null,
+    "stage_evidence": null,
+    "amount": null,
+    "amount_evidence": null,
+    "expected_close": null,
+    "close_evidence": null,
+    "tasks": [],
+    "summary": "客户确认需求，进入下一阶段。",
+    "warnings": []
+  },
+  "expected": {
+    "fields": [
+      {
+        "key": "customer.customer_name",
+        "new_value": "远山制造",
+        "validation_errors": [
+          "未匹配到客户"
+        ]
+      }
+    ],
+    "evidence": {
+      "customer.customer_name": {
+        "locator_type": "page",
+        "page_no": 1
+      }
+    },
+    "task_count": 0,
+    "customer_candidates": 0,
+    "opportunity_candidates": 0
+  }
+}

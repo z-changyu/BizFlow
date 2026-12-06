@@ -133,7 +133,10 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
         if extraction.customer_name:
             stmt = (
                 select(Customer)
-                .where(Customer.name.ilike(f"%{extraction.customer_name}%"))
+                .where(
+                    Customer.name.ilike(f"%{extraction.customer_name}%"),
+                    Customer.deleted_at.is_(None),
+                )
                 .order_by(Customer.name)
                 .limit(5)
             )
@@ -165,7 +168,10 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
         customer_id = uuid.UUID(context["customer"]["id"])
         stmt = (
             select(Opportunity)
-            .where(Opportunity.customer_id == customer_id)
+            .where(
+                Opportunity.customer_id == customer_id,
+                Opportunity.deleted_at.is_(None),
+            )
             .order_by(Opportunity.created_at.desc())
             .limit(20)
         )
@@ -217,7 +223,14 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
         target = None
         target_id = state.get("target_opportunity_id")
         if target_id:
-            target = await db.get(Opportunity, uuid.UUID(target_id))
+            target = (
+                await db.execute(
+                    select(Opportunity).where(
+                        Opportunity.id == uuid.UUID(target_id),
+                        Opportunity.deleted_at.is_(None),
+                    )
+                )
+            ).scalar_one_or_none()
         diff = build_diff(
             extraction=extraction,
             context=state["context"],

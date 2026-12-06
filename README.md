@@ -98,7 +98,7 @@ APP_ENV=demo ../../.venv/bin/python -m app.scripts.reset_demo
 
 `demo_fixture` 不访问外部模型，只写 AgentRun/事件/证据，不写商机、任务或 Outbox。
 `seed_demo` 会生成 6 个客户、12 条拜访、10 个商机、8 个任务、4 个附件和 3 条人工基线。
-完整演示脚本与 DoD 见 `docs/P6_DEMO.md`。
+完整演示脚本与 DoD 见 `docs/P6_DEMO.md`；3 分 30 秒演示视频在 `docs/demo/bizflow-demo.webm`。
 
 ## P5 Gold Dataset
 

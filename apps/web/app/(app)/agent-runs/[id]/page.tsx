@@ -42,7 +42,7 @@ import {
 } from "@/lib/constants";
 import { localInputToIso, toLocalInput } from "@/lib/datetime";
 import { formatDateTime } from "@/lib/format";
-import { useAgentRun, useOpportunity, useUsers } from "@/lib/hooks";
+import { useAgentRun, useAgentRunEvents, useOpportunity, useUsers } from "@/lib/hooks";
 import type {
   AmountMode,
   ClosePrecision,
@@ -138,6 +138,10 @@ export default function AgentRunReviewPage() {
   const usersQuery = useUsers(canAssign);
   const runQuery = useAgentRun(runId);
   const run = runQuery.data;
+  useAgentRunEvents(
+    runId,
+    run?.status === "queued" || run?.status === "running",
+  );
   const diff = run?.diff ?? null;
   const opportunityQuery = useOpportunity(diff?.target_opportunity_id);
   const opportunity = opportunityQuery.data;

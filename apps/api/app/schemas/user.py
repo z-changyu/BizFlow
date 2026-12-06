@@ -11,3 +11,8 @@ class UserSummary(BaseModel):
     email: str
     role_code: str
     team_id: uuid.UUID | None
+
+
+class UserAdminUpdate(BaseModel):
+    role_code: str | None = None
+    team_id: uuid.UUID | None = None

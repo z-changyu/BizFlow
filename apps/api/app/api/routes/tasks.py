@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.services.access import (
     get_scoped_user,
     get_scoped_visit,
 )
+from app.services.audit import write_audit
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 task_read = require_permission(PermissionKey.TASK_READ)
@@ -143,3 +144,28 @@ async def update_task(
         setattr(task, key, value)
     await db.commit()
     return task
+
+
+@router.delete("/{task_id}", status_code=204)
+async def delete_task(
+    task_id: uuid.UUID,
+    principal: Principal = Depends(task_write),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    task = await get_scoped_task(db, task_id, principal)
+    before_status = task.status
+    task.status = "cancelled"
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="task.cancel",
+        entity_type="followup_task",
+        entity_id=task.id,
+        before_snapshot={
+            "title": task.title,
+            "status": before_status,
+            "assignee_id": str(task.assignee_id) if task.assignee_id else None,
+        },
+    )
+    await db.commit()
+    return Response(status_code=204)

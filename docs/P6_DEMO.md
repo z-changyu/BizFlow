@@ -87,9 +87,18 @@ docker compose --env-file .env.docker \
    - `hr@bizflow.dev` 展示团队聚合、小样本抑制、录入人工基线。
 6. **4:30—5:00 可靠性与交付**
    - 展示 `/outbox` dead-letter 重试。
-   - 说明 `pytest`、Playwright、CI、Docker Compose、FIXTURE 回放和 30 条 Gold Dataset。
+   - 说明 `pytest`、Playwright、CI、Docker Compose、FIXTURE 回放和 42 条 Gold Dataset。
 
-视频需本机录制（OBS / Windows Game Bar），本仓库提供脚本与可复现数据，不提交二进制视频。
+视频已录制为带字幕的 3 分 30 秒屏幕演示：`docs/demo/bizflow-demo.webm`。
+重新录制：
+
+```bash
+cd apps/web
+PLAYWRIGHT_CHANNEL=chrome pnpm demo:video
+```
+
+录制配置在 `apps/web/playwright.demo.config.ts`，场景脚本在 `apps/web/e2e/demo-video.spec.ts`。
+视频无旁白，关键步骤以屏幕字幕说明；如需旁白，按上面的脚本人工配音录制。
 
 ## 5. P6 Definition of Done
 
@@ -101,5 +110,5 @@ docker compose --env-file .env.docker \
 - [x] Playwright 主路径：经理看板、HR 看板/基线表单、销售拜访列表。
 - [x] 演示账号、合成数据、demo 重置、Fixture 录制/回放。
 - [x] FIXTURE 模式无 LLM Key、无外网可运行。
-- [x] 3—5 分钟视频脚本与 DoD。
-- [ ] 真实业务脱敏 Gold Dataset 与人工视频录制（上线前由项目负责人完成）。
+- [x] 3—5 分钟视频已录制（3 分 30 秒，带字幕，无旁白）。
+- [ ] 真实业务脱敏 Gold Dataset 与人工配音视频（上线前由项目负责人完成）。

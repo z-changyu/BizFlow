@@ -117,14 +117,20 @@ async def load_context(db: AsyncSession, run, principal: Principal) -> dict[str,
     contacts = (
         await db.execute(
             select(Contact)
-            .where(Contact.customer_id == customer.id)
+            .where(
+                Contact.customer_id == customer.id,
+                Contact.deleted_at.is_(None),
+            )
             .order_by(Contact.created_at)
         )
     ).scalars().all()
 
     opportunity_stmt = (
         select(Opportunity)
-        .where(Opportunity.customer_id == customer.id)
+        .where(
+            Opportunity.customer_id == customer.id,
+            Opportunity.deleted_at.is_(None),
+        )
         .order_by(Opportunity.created_at.desc())
         .limit(20)
     )

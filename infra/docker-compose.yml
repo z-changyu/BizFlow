@@ -37,6 +37,7 @@ x-backend-env: &backend-env
   ARQ_AGENT_QUEUE: agent
   ARQ_NOTIFY_QUEUE: notify
   PARSE_MAX_JOBS: 1
+  PARSE_MAX_MEMORY_MB: 1024
   AGENT_MAX_JOBS: 2
   NOTIFY_MAX_JOBS: 5
 

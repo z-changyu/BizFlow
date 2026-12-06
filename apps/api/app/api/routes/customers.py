@@ -1,16 +1,17 @@
 """Customer CRUD, scoped by the caller's data range."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, update
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permission
 from app.db.session import get_session
 from app.domain.enums import CustomerStatus
 from app.domain.errors import FieldGroupValidationError, VersionConflictError
-from app.models import Customer
+from app.models import Contact, Customer, FollowupTask, Opportunity, Visit
 from app.schemas.customer import CustomerCreate, CustomerOut, CustomerUpdate
 from app.security.principal import Principal
 from app.security.rbac import PermissionKey
@@ -34,6 +35,7 @@ async def list_customers(
 ) -> list[Customer]:
     stmt = (
         select(Customer)
+        .where(Customer.deleted_at.is_(None))
         .order_by(Customer.created_at.desc(), Customer.id)
         .limit(limit)
         .offset(offset)
@@ -133,3 +135,81 @@ async def update_customer(
     )
     await db.commit()
     return customer
+
+
+@router.delete("/{customer_id}", status_code=204)
+async def delete_customer(
+    customer_id: uuid.UUID,
+    principal: Principal = Depends(customer_write),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    customer = await get_scoped_customer(db, customer_id, principal)
+    now = datetime.now(UTC)
+    contact_count = await db.scalar(
+        select(func.count())
+        .select_from(Contact)
+        .where(Contact.customer_id == customer.id, Contact.deleted_at.is_(None))
+    )
+    visit_count = await db.scalar(
+        select(func.count())
+        .select_from(Visit)
+        .where(Visit.customer_id == customer.id, Visit.deleted_at.is_(None))
+    )
+    opportunity_count = await db.scalar(
+        select(func.count())
+        .select_from(Opportunity)
+        .where(
+            Opportunity.customer_id == customer.id,
+            Opportunity.deleted_at.is_(None),
+        )
+    )
+    await db.execute(
+        update(Contact)
+        .where(Contact.customer_id == customer.id)
+        .values(deleted_at=now, deleted_by=principal.user.id)
+    )
+    await db.execute(
+        update(Visit)
+        .where(Visit.customer_id == customer.id)
+        .values(deleted_at=now, deleted_by=principal.user.id)
+    )
+    await db.execute(
+        update(Opportunity)
+        .where(Opportunity.customer_id == customer.id)
+        .values(deleted_at=now, deleted_by=principal.user.id)
+    )
+    await db.execute(
+        update(FollowupTask)
+        .where(
+            or_(
+                FollowupTask.opportunity_id.in_(
+                    select(Opportunity.id).where(
+                        Opportunity.customer_id == customer.id
+                    )
+                ),
+                FollowupTask.visit_id.in_(
+                    select(Visit.id).where(Visit.customer_id == customer.id)
+                ),
+            ),
+            FollowupTask.status == "open",
+        )
+        .values(status="cancelled")
+    )
+    customer.deleted_at = now
+    customer.deleted_by = principal.user.id
+    customer.status = "inactive"
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="customer.delete",
+        entity_type="customer",
+        entity_id=customer.id,
+        before_snapshot={
+            "name": customer.name,
+            "contacts": int(contact_count or 0),
+            "visits": int(visit_count or 0),
+            "opportunities": int(opportunity_count or 0),
+        },
+    )
+    await db.commit()
+    return Response(status_code=204)

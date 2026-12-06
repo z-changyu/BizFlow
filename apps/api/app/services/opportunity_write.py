@@ -296,7 +296,10 @@ class OpportunityWriteService:
     async def _load_scoped(
         self, opportunity_id: uuid.UUID, principal: Principal
     ) -> Opportunity:
-        stmt = select(Opportunity).where(Opportunity.id == opportunity_id)
+        stmt = select(Opportunity).where(
+            Opportunity.id == opportunity_id,
+            Opportunity.deleted_at.is_(None),
+        )
         predicate = build_scope_filter(
             owner_column=Opportunity.owner_user_id,
             team_column=Opportunity.team_id,
