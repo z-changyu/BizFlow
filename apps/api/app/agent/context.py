@@ -39,6 +39,15 @@ async def load_principal(db: AsyncSession, run) -> Principal:
     )
     if permission is None:
         raise AgentPermissionError("发起人没有拜访读取权限")
+    # The run also reads opportunities and contacts; without these the caller
+    # must not start an analysis at all.
+    for key in (
+        PermissionKey.OPPORTUNITY_READ,
+        PermissionKey.CONTACT_READ,
+        PermissionKey.CUSTOMER_READ,
+    ):
+        if await db.get(RolePermission, (user.role_id, key.value)) is None:
+            raise AgentPermissionError(f"发起人没有 {key.value} 权限")
 
     current = CurrentUser(
         id=user.id,
@@ -184,15 +193,57 @@ async def load_context(db: AsyncSession, run, principal: Principal) -> dict[str,
     for block in blocks:
         blocks_by_attachment.setdefault(block.attachment_id, []).append(block)
 
+    # Build the context line by line so a truncated tail is never left
+    # citable: a locator the model cannot see must not be accepted as evidence.
+    max_chars = settings.agent_max_context_chars
     lines: list[str] = []
+    used_chars = 0
+    truncated = False
+    excluded_locators: list[dict[str, Any]] = []
+    kept_page_ids: set[uuid.UUID] = set()
+    kept_block_ids: set[uuid.UUID] = set()
+
+    def _append(line: str) -> bool:
+        nonlocal used_chars, truncated
+        if truncated:
+            return False
+        cost = len(line) + (1 if lines else 0)
+        if used_chars + cost > max_chars:
+            truncated = True
+            return False
+        lines.append(line)
+        used_chars += cost
+        return True
+
     if visit.raw_notes:
-        lines.append("拜访纪要：\n" + visit.raw_notes)
+        _append("拜访纪要：\n" + visit.raw_notes)
     for attachment in attachments:
-        lines.append(f"\n附件 {attachment.filename} (attachment_id={attachment.id})")
-        for page in pages_by_attachment.get(attachment.id, []):
-            lines.append(
-                f"[attachment:{attachment.id} page:{page.page_no}] {page.text}"
+        if not _append(
+            f"\n附件 {attachment.filename} (attachment_id={attachment.id})"
+        ):
+            excluded_locators.append(
+                {
+                    "attachment_id": str(attachment.id),
+                    "locator_type": "attachment",
+                    "locator": {},
+                    "reason": "context_truncated",
+                }
             )
+            continue
+        for page in pages_by_attachment.get(attachment.id, []):
+            if _append(
+                f"[attachment:{attachment.id} page:{page.page_no}] {page.text}"
+            ):
+                kept_page_ids.add(page.id)
+            else:
+                excluded_locators.append(
+                    {
+                        "attachment_id": str(attachment.id),
+                        "locator_type": "page",
+                        "locator": {"page_no": page.page_no},
+                        "reason": "context_truncated",
+                    }
+                )
         for block in blocks_by_attachment.get(attachment.id, []):
             if block.block_type == "paragraph":
                 locator = f"paragraph:{block.paragraph_index}"
@@ -201,12 +252,32 @@ async def load_context(db: AsyncSession, run, principal: Principal) -> dict[str,
                     f"table:{block.table_index} row:{block.row_index} "
                     f"column:{block.column_index}"
                 )
-            lines.append(f"[attachment:{attachment.id} {locator}] {block.text}")
+            if _append(f"[attachment:{attachment.id} {locator}] {block.text}"):
+                kept_block_ids.add(block.id)
+            else:
+                excluded_locators.append(
+                    {
+                        "attachment_id": str(attachment.id),
+                        "locator_type": (
+                            "paragraph"
+                            if block.block_type == "paragraph"
+                            else "table_cell"
+                        ),
+                        "locator": {
+                            "paragraph_index": block.paragraph_index,
+                            "table_index": block.table_index,
+                            "row_index": block.row_index,
+                            "column_index": block.column_index,
+                        },
+                        "reason": "context_truncated",
+                    }
+                )
 
     context_text = "\n".join(lines).strip()
-    truncated = len(context_text) > settings.agent_max_context_chars
+
     if truncated:
-        context_text = context_text[: settings.agent_max_context_chars]
+        pages = [page for page in pages if page.id in kept_page_ids]
+        blocks = [block for block in blocks if block.id in kept_block_ids]
 
     primary_contact = next(
         (item for item in contacts if item.id == visit.primary_contact_id), None
@@ -263,4 +334,5 @@ async def load_context(db: AsyncSession, run, principal: Principal) -> dict[str,
         ],
         "context_text": context_text,
         "context_truncated": truncated,
+        "excluded_locators": excluded_locators,
     }

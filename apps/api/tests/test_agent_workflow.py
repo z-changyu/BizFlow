@@ -708,10 +708,9 @@ async def test_agent_run_fails_after_retries_exhausted(
             .order_by(AgentEvent.event_seq)
         )
     ).scalars().all()
-    assert [item.event_type for item in events] == [
-        "agent.node.completed",
-        "agent.run.failed",
-    ]
+    # Events emitted by the failed attempt are dropped; only the failure
+    # marker survives, so a retry starts from a clean sequence.
+    assert [item.event_type for item in events] == ["agent.run.failed"]
 
 
 async def test_agent_run_can_retry_after_failure(
@@ -743,7 +742,8 @@ async def test_agent_run_can_retry_after_failure(
             .order_by(AgentEvent.event_seq)
         )
     ).scalars().all()
-    assert [item.event_seq for item in events] == list(range(1, 9))
+    assert [item.event_seq for item in events] == list(range(1, 8))
+    assert events[0].event_type == "agent.run.failed"
     assert events[-1].event_type == "agent.run.completed"
 
 

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 120
     llm_input_price_per_million: Decimal | None = None
     llm_output_price_per_million: Decimal | None = None
+    llm_cached_input_price_per_million: Decimal | None = None
     llm_cost_currency: str = "CNY"
     agent_max_context_chars: int = 30000
     agent_max_tool_rounds: int = 3

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.context import load_context, load_principal
 from app.agent.diff import build_diff
+from app.agent.matching import normalize_entity_name
 from app.agent.prompts import build_messages, build_tool_messages
 from app.agent.schemas import DiffResult, ExtractionResult
 from app.agent.tools import execute_tool, tool_specs
@@ -72,6 +73,22 @@ def _opportunity_candidate(opportunity: Opportunity) -> dict[str, Any]:
         "status": opportunity.status,
         "version": opportunity.version,
     }
+
+
+def _name_score(normalized_query: str, candidate_name: str) -> float:
+    """Rank a candidate name against the normalised query.
+
+    1.0 exact match, 0.8 containment, 0.0 no relation. An empty query never
+    matches so a missing extraction cannot widen the candidate list.
+    """
+    candidate = normalize_entity_name(candidate_name)
+    if not normalized_query or not candidate:
+        return 0.0
+    if candidate == normalized_query:
+        return 1.0
+    if normalized_query in candidate or candidate in normalized_query:
+        return 0.8
+    return 0.0
 
 
 def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
@@ -207,14 +224,16 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
         extraction = ExtractionResult.model_validate(state["extraction"])
         candidates: list[dict[str, Any]] = []
         if extraction.customer_name:
+            normalized = normalize_entity_name(extraction.customer_name)
+            # Fetch a wider pool by raw substring, then rank by normalised
+            # similarity so suffixed or bracketed variants are not missed.
             stmt = (
                 select(Customer)
                 .where(
-                    Customer.name.ilike(f"%{extraction.customer_name}%"),
                     Customer.deleted_at.is_(None),
                 )
                 .order_by(Customer.name)
-                .limit(5)
+                .limit(200)
             )
             predicate = build_scope_filter(
                 owner_column=Customer.owner_user_id,
@@ -224,9 +243,24 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
             if predicate is not None:
                 stmt = stmt.where(predicate)
             rows = (await db.execute(stmt)).scalars().all()
-            candidates = [
-                {"id": str(item.id), "name": item.name, "industry": item.industry}
+            scored = [
+                (item, _name_score(normalized, item.name))
                 for item in rows
+            ]
+            matched = [
+                (item, score)
+                for item, score in scored
+                if score > 0
+            ]
+            matched.sort(key=lambda pair: (-pair[1], pair[0].name))
+            candidates = [
+                {
+                    "id": str(item.id),
+                    "name": item.name,
+                    "industry": item.industry,
+                    "match_score": score,
+                }
+                for item, score in matched[:5]
             ]
         seq = await _emit(
             db,
@@ -262,13 +296,17 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
 
         target: Opportunity | None = None
         if extraction.opportunity_name:
-            exact = [
-                item
-                for item in rows
-                if extraction.opportunity_name.lower() in item.name.lower()
+            normalized_opp = normalize_entity_name(extraction.opportunity_name)
+            scored = [
+                (item, _name_score(normalized_opp, item.name)) for item in rows
             ]
-            if len(exact) == 1:
-                target = exact[0]
+            best = [item for item, score in scored if score >= 1.0]
+            if len(best) == 1:
+                target = best[0]
+            elif not best:
+                partial = [item for item, score in scored if score > 0]
+                if len(partial) == 1:
+                    target = partial[0]
         if target is None and len(rows) == 1:
             target = rows[0]
         if target is None:

@@ -175,14 +175,41 @@ def evidence_errors(evidence: Evidence | None, context: dict[str, Any]) -> list[
 
 
 def _confidence(
-    base: float, errors: list[str], ambiguity: bool = False
+    base: float,
+    errors: list[str],
+    ambiguity: bool = False,
+    *,
+    parse_penalty: float = 0.0,
+    truncated: bool = False,
 ) -> float:
+    """Heuristic review priority, not a calibrated probability.
+
+    Beyond validation errors and entity ambiguity, the score is reduced when
+    the underlying material is weak: OCR or partial parses, and runs whose
+    context was truncated (the model may not have seen the cited passage).
+    """
     score = base
     if errors:
         score -= 0.3
     if ambiguity:
         score -= 0.2
+    if parse_penalty:
+        score -= parse_penalty
+    if truncated:
+        score -= 0.1
     return round(max(0.0, min(0.99, score)), 3)
+
+
+def _parse_penalty(context: dict[str, Any]) -> float:
+    """Penalty for weak source material: partial parses and OCR pages."""
+    attachments = context.get("attachments") or []
+    penalty = 0.0
+    if any(item.get("parse_status") == "partial" for item in attachments):
+        penalty += 0.1
+    pages = context.get("pages") or []
+    if pages and all(page.get("ocr_used") for page in pages):
+        penalty += 0.05
+    return penalty
 
 
 def _evidence_dict(evidence: Evidence | None) -> dict[str, Any] | None:
@@ -200,6 +227,8 @@ def build_diff(
 ) -> DiffResult:
     fields: list[DiffField] = []
     warnings = list(extraction.warnings)
+    parse_penalty = _parse_penalty(context)
+    truncated = bool(context.get("context_truncated"))
 
     if extraction.customer_name:
         errors = evidence_errors(extraction.customer_evidence, context)
@@ -219,7 +248,13 @@ def build_diff(
                     else None
                 ),
                 evidence=extraction.customer_evidence,
-                confidence=_confidence(0.9, errors, len(customer_candidates) > 1),
+                confidence=_confidence(
+                    0.9,
+                    errors,
+                    len(customer_candidates) > 1,
+                    parse_penalty=parse_penalty,
+                    truncated=truncated,
+                ),
                 validation_errors=errors,
             )
         )
@@ -235,7 +270,9 @@ def build_diff(
                 new_value=extraction.contact_name,
                 source_text=evidence.source_text if evidence else None,
                 evidence=evidence,
-                confidence=_confidence(0.8, errors),
+                confidence=_confidence(
+                    0.8, errors, parse_penalty=parse_penalty, truncated=truncated
+                ),
                 validation_errors=errors,
             )
         )
@@ -255,7 +292,9 @@ def build_diff(
                 new_value=extraction.stage_code.value,
                 source_text=evidence.source_text if evidence else None,
                 evidence=evidence,
-                confidence=_confidence(0.85, errors),
+                confidence=_confidence(
+                    0.85, errors, parse_penalty=parse_penalty, truncated=truncated
+                ),
                 validation_errors=errors,
             )
         )
@@ -279,7 +318,9 @@ def build_diff(
                     or (evidence.source_text if evidence else None)
                 ),
                 evidence=evidence,
-                confidence=_confidence(0.9, errors),
+                confidence=_confidence(
+                    0.9, errors, parse_penalty=parse_penalty, truncated=truncated
+                ),
                 validation_errors=errors,
             )
         )
@@ -303,7 +344,9 @@ def build_diff(
                     or (evidence.source_text if evidence else None)
                 ),
                 evidence=evidence,
-                confidence=_confidence(0.85, errors),
+                confidence=_confidence(
+                    0.85, errors, parse_penalty=parse_penalty, truncated=truncated
+                ),
                 validation_errors=errors,
             )
         )

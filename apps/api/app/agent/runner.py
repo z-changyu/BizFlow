@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import build_graph
@@ -65,6 +65,14 @@ async def execute_agent_run(
         return run
     except Exception as exc:  # noqa: BLE001
         await db.rollback()
+        # Drop the events this attempt emitted so a retry starts from a clean
+        # sequence; the failure itself is recorded on the run.
+        await db.execute(
+            delete(AgentEvent).where(
+                AgentEvent.agent_run_id == run_id,
+                AgentEvent.event_seq > (start_seq or 0),
+            )
+        )
         failed = await mark_run_failed(
             db,
             run_id,

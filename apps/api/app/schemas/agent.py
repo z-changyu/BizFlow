@@ -48,3 +48,15 @@ class FixtureOut(BaseModel):
 
 class ReplayRequest(BaseModel):
     fixture_id: str
+
+
+class AgentUsageOut(BaseModel):
+    """Aggregated LLM usage and cost across AgentRuns."""
+
+    run_count: int
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    cached_tokens: int
+    cost: Decimal | None
+    cost_currency: str | None
