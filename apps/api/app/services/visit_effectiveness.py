@@ -20,12 +20,14 @@ from app.models import (
     Visit,
 )
 from app.schemas.dashboard import (
+    VisitActionSummary,
     VisitDataQuality,
     VisitEffectiveness,
     VisitEffectivenessSummary,
     VisitFollowupTaskResult,
     VisitPersonMetric,
     VisitRepeatGroup,
+    VisitRepeatGroupPage,
     VisitSegmentMetric,
     VisitTeamMetric,
 )
@@ -44,10 +46,69 @@ STAGE_NAMES = {
     "contract_signed": "合同签署",
 }
 
+# Action buckets turn "no progress" into a work list with one owner each.
+ACTION_DEFINITIONS: tuple[tuple[str, str, str], ...] = (
+    ("routine", "常规跟进", "无进展 ≤ 7 天"),
+    ("focus", "重点跟进", "无进展 8–14 天"),
+    ("push", "攻坚推进", "无进展 15–30 天"),
+    ("escalate", "需上级介入", "无进展 > 30 天"),
+    ("progressed", "已推进", "已有已确认进展"),
+)
+ACTION_BY_KEY = {key: (label, description) for key, label, description in ACTION_DEFINITIONS}
 
-def _rate(numerator: int, denominator: int) -> float:
+# Follow-up task idempotency keys. The action token keeps per-bucket tasks
+# distinguishable; the legacy key without a token is still honoured when
+# checking for existing tasks so an older task is never duplicated.
+TASK_KEY_PREFIX = "visit-effectiveness"
+ACTION_TOKEN_ALL = "all"
+
+
+def _task_key(action_token: str, last_visit_id: uuid.UUID) -> str:
+    return f"{TASK_KEY_PREFIX}:{action_token}:{last_visit_id}"
+
+
+def _dedupe_keys(last_visit_id: uuid.UUID) -> list[str]:
+    keys = [f"{TASK_KEY_PREFIX}:{last_visit_id}"]
+    tokens = [ACTION_TOKEN_ALL, *ACTION_BY_KEY]
+    keys.extend(_task_key(token, last_visit_id) for token in tokens)
+    return keys
+
+
+def _action_for(progressed: bool, no_progress_days: int) -> tuple[str, str]:
+    if progressed:
+        return "progressed", ACTION_BY_KEY["progressed"][0]
+    if no_progress_days <= 7:
+        return "routine", ACTION_BY_KEY["routine"][0]
+    if no_progress_days <= 14:
+        return "focus", ACTION_BY_KEY["focus"][0]
+    if no_progress_days <= 30:
+        return "push", ACTION_BY_KEY["push"][0]
+    return "escalate", ACTION_BY_KEY["escalate"][0]
+
+
+def _action_summary(groups: list[VisitRepeatGroup]) -> list[VisitActionSummary]:
+    rows: list[VisitActionSummary] = []
+    for key, label, description in ACTION_DEFINITIONS:
+        subset = [item for item in groups if item.action == key]
+        rows.append(
+            VisitActionSummary(
+                action=key,
+                label=label,
+                description=description,
+                group_count=len(subset),
+                customer_count=len({item.customer_id for item in subset}),
+                max_no_progress_days=max(
+                    (item.no_progress_days for item in subset), default=0
+                ),
+            )
+        )
+    return rows
+
+
+def _rate(numerator: int, denominator: int) -> float | None:
+    """Rate is undefined without a denominator; never report a fake 0.0."""
     if denominator <= 0:
-        return 0.0
+        return None
     return round(numerator / denominator, 4)
 
 
@@ -312,6 +373,10 @@ async def visit_effectiveness(
         ]
         progressed = bool(events)
         latest_event = max(events, key=lambda event: event["at"]) if events else None
+        no_progress_days = (
+            0 if progressed else (now - last["visit"].visit_at).days
+        )
+        action, action_label = _action_for(progressed, no_progress_days)
         repeat_groups.append(
             {
                 "customer_id": customer_id,
@@ -338,9 +403,9 @@ async def visit_effectiveness(
                 "progress_evidence": (
                     latest_event["evidence"] if latest_event else None
                 ),
-                "no_progress_days": (
-                    0 if progressed else (now - last["visit"].visit_at).days
-                ),
+                "no_progress_days": no_progress_days,
+                "action": action,
+                "action_label": action_label,
             }
         )
 
@@ -470,7 +535,7 @@ async def visit_effectiveness(
             (dates[index + 1] - dates[index]).total_seconds() / 86400
             for index in range(len(dates) - 1)
         )
-    avg_days_between = round(sum(gaps) / len(gaps), 1) if gaps else 0.0
+    avg_days_between = round(sum(gaps) / len(gaps), 1) if gaps else None
 
     linked_opportunities = (
         (
@@ -586,8 +651,59 @@ async def visit_effectiveness(
         teams=teams,
         segments=segments,
         repeat_groups=visible_repeat_groups,
+        action_summary=_action_summary(visible_repeat_groups),
         data_quality=data_quality,
         suppressed_team_count=suppressed_team_count,
+    )
+
+
+async def visit_effectiveness_groups(
+    db: AsyncSession,
+    principal: Principal,
+    days: int,
+    *,
+    team_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
+    industry: str | None = None,
+    action: str | None = None,
+    progress: str | None = None,
+    query: str | None = None,
+    limit: int = 15,
+    offset: int = 0,
+) -> VisitRepeatGroupPage:
+    """Server-side filtered and paginated repeat-visit groups."""
+    result = await visit_effectiveness(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+    )
+    rows = list(result.repeat_groups)
+    if action:
+        rows = [item for item in rows if item.action == action]
+    if progress == "yes":
+        rows = [item for item in rows if item.progressed]
+    elif progress == "no":
+        rows = [item for item in rows if not item.progressed]
+    if query:
+        text = query.strip().lower()
+        rows = [
+            item
+            for item in rows
+            if text
+            in (
+                f"{item.customer_name} {item.opportunity_name or ''} "
+                f"{item.owner_name}"
+            ).lower()
+        ]
+    return VisitRepeatGroupPage(
+        items=rows[offset : offset + limit],
+        total=len(rows),
+        limit=limit,
+        offset=offset,
+        action_summary=result.action_summary,
     )
 
 
@@ -599,7 +715,14 @@ async def create_no_progress_tasks(
     team_id: uuid.UUID | None = None,
     owner_id: uuid.UUID | None = None,
     industry: str | None = None,
+    action: str | None = None,
 ) -> VisitFollowupTaskResult:
+    if action is not None:
+        if action not in ACTION_BY_KEY:
+            raise ValueError(f"未知行动类别：{action}")
+        if action == "progressed":
+            raise ValueError("「已推进」类别不生成跟进任务")
+
     result = await visit_effectiveness(
         db,
         principal,
@@ -608,16 +731,18 @@ async def create_no_progress_tasks(
         owner_id=owner_id,
         industry=industry,
     )
+    action_token = action or ACTION_TOKEN_ALL
     created_ids: list[uuid.UUID] = []
     skipped = 0
     now = datetime.now(UTC)
     for group in result.repeat_groups:
         if group.progressed:
             continue
-        key = f"visit-effectiveness:{group.last_visit_id}"
+        if action is not None and group.action != action:
+            continue
         existing = await db.scalar(
             select(FollowupTask.id).where(
-                FollowupTask.idempotency_key == key
+                FollowupTask.idempotency_key.in_(_dedupe_keys(group.last_visit_id))
             )
         )
         if existing is not None:
@@ -633,7 +758,7 @@ async def create_no_progress_tasks(
             title=f"跟进「{label}」：重复拜访无进展",
             status="open",
             priority="high",
-            idempotency_key=key,
+            idempotency_key=_task_key(action_token, group.last_visit_id),
         )
         db.add(task)
         await db.flush()
@@ -646,6 +771,9 @@ async def create_no_progress_tasks(
             entity_type="dashboard",
             after_snapshot={
                 "days": days,
+                "action": action_token,
+                "team_id": str(team_id) if team_id else None,
+                "owner_id": str(owner_id) if owner_id else None,
                 "created": len(created_ids),
                 "task_ids": [str(item) for item in created_ids],
             },

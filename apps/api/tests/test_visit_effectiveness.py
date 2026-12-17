@@ -1,5 +1,6 @@
 """P7 visit effectiveness metrics tests."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
@@ -243,3 +244,106 @@ async def test_visit_effectiveness_csv_export(
         )
     )
     assert audit is not None
+
+
+async def test_followup_tasks_can_be_limited_to_one_action(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    # The only no-progress group is 2 days old, so it belongs to "routine".
+    empty = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=escalate",
+        headers=headers,
+    )
+    assert empty.status_code == 200
+    assert empty.json()["created"] == 0
+    assert empty.json()["skipped"] == 0
+
+    created = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=routine",
+        headers=headers,
+    )
+    assert created.status_code == 200
+    assert created.json()["created"] == 1
+    task = await db_session.scalar(
+        select(FollowupTask).where(
+            FollowupTask.title.like("跟进「无进展客户%")
+        )
+    )
+    assert task is not None
+    assert task.idempotency_key is not None
+    assert "routine" in task.idempotency_key
+
+    # A second run for the same bucket must not duplicate the task.
+    again = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=routine",
+        headers=headers,
+    )
+    assert again.json()["created"] == 0
+    assert again.json()["skipped"] == 1
+
+
+async def test_followup_tasks_reject_progressed_and_unknown_action(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    progressed = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=progressed",
+        headers=headers,
+    )
+    assert progressed.status_code == 400
+    assert "已推进" in progressed.json()["error"]["message"]
+
+    unknown = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=not-an-action",
+        headers=headers,
+    )
+    assert unknown.status_code == 400
+
+
+async def test_followup_tasks_do_not_duplicate_legacy_key(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_visits(db_session, org)
+    headers = auth_headers(await login(client, env["sales"].email))
+
+    groups = await client.get(
+        "/api/dashboard/visit-effectiveness?days=90", headers=headers
+    )
+    no_progress = next(
+        item
+        for item in groups.json()["repeat_groups"]
+        if not item["progressed"]
+    )
+    db_session.add(
+        FollowupTask(
+            opportunity_id=None,
+            visit_id=uuid.UUID(no_progress["last_visit_id"]),
+            assignee_id=env["sales"].id,
+            created_by=env["sales"].id,
+            due_at=datetime.now(UTC) + timedelta(days=3),
+            title="历史跟进任务",
+            status="open",
+            priority="high",
+            idempotency_key=f"visit-effectiveness:{no_progress['last_visit_id']}",
+        )
+    )
+    await db_session.flush()
+
+    response = await client.post(
+        "/api/dashboard/visit-effectiveness/follow-up-tasks"
+        "?days=90&action=routine",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["created"] == 0
+    assert response.json()["skipped"] == 1

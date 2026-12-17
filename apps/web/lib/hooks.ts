@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiFetchWithTotal } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
   AgentRun,
@@ -12,9 +12,13 @@ import type {
   Baseline,
   Contact,
   Customer,
+  DashboardDefinitions,
   DashboardMetrics,
   DashboardOverview,
+  GoalDashboard,
+  GoalTargetOptions,
   HrDashboard,
+  MetricTarget,
   Notification,
   Opportunity,
   OutboxEvent,
@@ -24,6 +28,7 @@ import type {
   UserSummary,
   Visit,
   VisitEffectiveness,
+  VisitRepeatGroupPage,
 } from "@/lib/types";
 
 function qs(params: Record<string, string | number | boolean | undefined>) {
@@ -36,12 +41,15 @@ function qs(params: Record<string, string | number | boolean | undefined>) {
   return search.toString();
 }
 
-export function useCustomers(params: { q?: string; status?: string } = {}) {
-  return useQuery({
+export function useCustomers(
+  params: { q?: string; status?: string; limit?: number; offset?: number } = {},
+) {
+  const query = useQuery({
     queryKey: ["customers", params],
     queryFn: () =>
-      apiFetch<Customer[]>(`/customers?${qs({ limit: 200, ...params })}`),
+      apiFetchWithTotal<Customer[]>(`/customers?${qs({ limit: 200, ...params })}`),
   });
+  return { ...query, data: query.data?.items, total: query.data?.total ?? null };
 }
 
 export function useCustomerMap() {
@@ -64,13 +72,19 @@ export function useContacts(customerId?: string) {
 }
 
 export function useVisits(
-  params: { customer_id?: string; status?: string } = {},
+  params: {
+    customer_id?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
 ) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["visits", params],
     queryFn: () =>
-      apiFetch<Visit[]>(`/visits?${qs({ limit: 200, ...params })}`),
+      apiFetchWithTotal<Visit[]>(`/visits?${qs({ limit: 200, ...params })}`),
   });
+  return { ...query, data: query.data?.items, total: query.data?.total ?? null };
 }
 
 export function useVisit(visitId: string) {
@@ -104,15 +118,18 @@ export function useOpportunities(
     stage_code?: string;
     status?: string;
     q?: string;
+    limit?: number;
+    offset?: number;
   } = {},
 ) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["opportunities", params],
     queryFn: () =>
-      apiFetch<Opportunity[]>(
+      apiFetchWithTotal<Opportunity[]>(
         `/opportunities?${qs({ limit: 200, ...params })}`,
       ),
   });
+  return { ...query, data: query.data?.items, total: query.data?.total ?? null };
 }
 
 export function useOpportunityMap() {
@@ -130,13 +147,16 @@ export function useTasks(
     assignee_id?: string;
     opportunity_id?: string;
     overdue?: boolean;
+    limit?: number;
+    offset?: number;
   } = {},
 ) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["tasks", params],
     queryFn: () =>
-      apiFetch<Task[]>(`/tasks?${qs({ limit: 200, ...params })}`),
+      apiFetchWithTotal<Task[]>(`/tasks?${qs({ limit: 200, ...params })}`),
   });
+  return { ...query, data: query.data?.items, total: query.data?.total ?? null };
 }
 
 export function useUsers(enabled = true) {
@@ -189,11 +209,57 @@ export function useDashboardOverview() {
   });
 }
 
-export function useDashboardMetrics(days = 90) {
+export function useDashboardMetrics(
+  days = 90,
+  params: { team_id?: string; owner_id?: string } = {},
+) {
   return useQuery({
-    queryKey: ["dashboard", "metrics", days],
+    queryKey: ["dashboard", "metrics", days, params],
     queryFn: () =>
-      apiFetch<DashboardMetrics>(`/dashboard/metrics?days=${days}`),
+      apiFetch<DashboardMetrics>(
+        `/dashboard/metrics?${qs({ days, ...params })}`,
+      ),
+  });
+}
+
+export function useGoals(
+  params: {
+    team_id?: string;
+    owner_id?: string;
+    period_start?: string;
+    period_end?: string;
+  } = {},
+) {
+  return useQuery({
+    queryKey: ["dashboard", "goals", params],
+    queryFn: () => apiFetch<GoalDashboard>(`/dashboard/goals?${qs(params)}`),
+  });
+}
+
+export function useGoalTargets(metricKey?: string) {
+  return useQuery({
+    queryKey: ["dashboard", "goal-targets", metricKey ?? "all"],
+    queryFn: () =>
+      apiFetch<MetricTarget[]>(
+        `/dashboard/goals/targets?${qs({ metric_key: metricKey })}`,
+      ),
+  });
+}
+
+export function useGoalTargetOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["dashboard", "goal-target-options"],
+    queryFn: () =>
+      apiFetch<GoalTargetOptions>("/dashboard/goals/target-options"),
+    enabled,
+  });
+}
+
+export function useDashboardDefinitions() {
+  return useQuery({
+    queryKey: ["dashboard", "definitions"],
+    queryFn: () => apiFetch<DashboardDefinitions>("/dashboard/definitions"),
+    staleTime: 5 * 60 * 1000,
   });
 }
 
@@ -206,6 +272,28 @@ export function useVisitEffectiveness(
     queryFn: () =>
       apiFetch<VisitEffectiveness>(
         `/dashboard/visit-effectiveness?${qs({ days, ...params })}`,
+      ),
+  });
+}
+
+export function useVisitEffectivenessGroups(
+  days = 90,
+  params: {
+    team_id?: string;
+    owner_id?: string;
+    industry?: string;
+    action?: string;
+    progress?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+) {
+  return useQuery({
+    queryKey: ["dashboard", "visit-effectiveness-groups", days, params],
+    queryFn: () =>
+      apiFetch<VisitRepeatGroupPage>(
+        `/dashboard/visit-effectiveness/groups?${qs({ days, ...params })}`,
       ),
   });
 }

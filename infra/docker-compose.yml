@@ -44,6 +44,11 @@ x-backend-env: &backend-env
 services:
   postgres:
     image: postgres:16-alpine
+    # Docker 20.10.x + WSL 内核下默认 seccomp 会让 Debian 版镜像（postgres:16）的
+    # initdb 报 "popen failure: Operation not permitted"。alpine（musl）实测不需要，
+    # 但保留该参数可兼容镜像更换与其他宿主机内核。
+    security_opt:
+      - seccomp=unconfined
     environment:
       POSTGRES_DB: bizflow
       POSTGRES_USER: bizflow
@@ -58,6 +63,10 @@ services:
 
   redis:
     image: redis:7-alpine
+    # 同 postgres：Debian 版 redis:7 在默认 seccomp 下报
+    # "Can't initialize Background Jobs. Error message: Operation not permitted"。
+    security_opt:
+      - seccomp=unconfined
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -67,6 +76,8 @@ services:
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
+    security_opt:
+      - seccomp=unconfined
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
@@ -78,6 +89,8 @@ services:
 
   minio-init:
     image: minio/mc:latest
+    security_opt:
+      - seccomp=unconfined
     depends_on:
       - minio
     entrypoint: >
@@ -91,6 +104,10 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/backend.Dockerfile
+    # 默认 seccomp 下 Debian 镜像内的线程/子进程派发会失败
+    # （实测 alembic 报 "RuntimeError: can't start new thread"）。
+    security_opt:
+      - seccomp=unconfined
     environment:
       <<: *backend-env
     command: >
@@ -123,6 +140,8 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/backend.Dockerfile
+    security_opt:
+      - seccomp=unconfined
     environment:
       <<: *backend-env
     command: arq worker.settings.ParseWorkerSettings
@@ -136,6 +155,8 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/backend.Dockerfile
+    security_opt:
+      - seccomp=unconfined
     environment:
       <<: *backend-env
     command: arq worker.settings.AgentWorkerSettings
@@ -149,6 +170,8 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/backend.Dockerfile
+    security_opt:
+      - seccomp=unconfined
     environment:
       <<: *backend-env
     command: arq worker.settings.NotifyWorkerSettings
@@ -164,6 +187,8 @@ services:
       dockerfile: infra/docker/web.Dockerfile
       args:
         API_BASE_URL: http://api:8000
+    security_opt:
+      - seccomp=unconfined
     environment:
       API_BASE_URL: http://api:8000
     depends_on:
@@ -173,6 +198,8 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
+    security_opt:
+      - seccomp=unconfined
     ports:
       - "${HTTP_PORT:-8080}:80"
     volumes:

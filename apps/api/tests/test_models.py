@@ -19,6 +19,7 @@ EXPECTED_TABLES = {
     "idempotency_records",
     "notifications",
     "metric_baselines",
+    "metric_targets",
     "opportunities",
     "opportunity_field_provenance",
     "opportunity_history",

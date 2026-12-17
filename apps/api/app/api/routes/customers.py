@@ -18,6 +18,7 @@ from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.access import get_scoped_customer
 from app.services.audit import write_audit
+from app.services.pagination import paginate
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 customer_read = require_permission(PermissionKey.CUSTOMER_READ)
@@ -26,6 +27,7 @@ customer_write = require_permission(PermissionKey.CUSTOMER_WRITE, csrf=True)
 
 @router.get("", response_model=list[CustomerOut])
 async def list_customers(
+    response: Response,
     q: str | None = Query(None, max_length=100),
     status: CustomerStatus | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
@@ -33,12 +35,8 @@ async def list_customers(
     principal: Principal = Depends(customer_read),
     db: AsyncSession = Depends(get_session),
 ) -> list[Customer]:
-    stmt = (
-        select(Customer)
-        .where(Customer.deleted_at.is_(None))
-        .order_by(Customer.created_at.desc(), Customer.id)
-        .limit(limit)
-        .offset(offset)
+    stmt = select(Customer).where(Customer.deleted_at.is_(None)).order_by(
+        Customer.created_at.desc(), Customer.id
     )
     predicate = build_scope_filter(
         owner_column=Customer.owner_user_id,
@@ -51,7 +49,9 @@ async def list_customers(
         stmt = stmt.where(Customer.name.ilike(f"%{q}%"))
     if status is not None:
         stmt = stmt.where(Customer.status == status.value)
-    return list((await db.execute(stmt)).scalars().all())
+    return await paginate(
+        db, stmt, limit=limit, offset=offset, response=response
+    )
 
 
 @router.post("", response_model=CustomerOut, status_code=201)

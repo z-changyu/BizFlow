@@ -50,40 +50,76 @@ def _scoped(stmt, *, owner_column, team_column, principal: Principal):
     return stmt.where(predicate) if predicate is not None else stmt
 
 
-def _range(days: int) -> tuple[date, date, datetime]:
-    end = datetime.now(UTC).date()
+def _narrow(
+    stmt,
+    *,
+    owner_column,
+    team_column,
+    team_id: uuid.UUID | None,
+    owner_id: uuid.UUID | None,
+):
+    """Apply the drill-down filters on top of the RBAC scope predicate."""
+    if team_id is not None:
+        stmt = stmt.where(team_column == team_id)
+    if owner_id is not None:
+        stmt = stmt.where(owner_column == owner_id)
+    return stmt
+
+
+def _range(days: int, *, as_of: datetime) -> tuple[date, date, datetime]:
+    end = as_of.date()
     start = end - timedelta(days=days - 1)
     start_dt = datetime.combine(start, time.min, tzinfo=UTC)
     return start, end, start_dt
 
 
-def _rate(numerator: int, denominator: int) -> float:
+def _rate(numerator: int, denominator: int) -> float | None:
+    """Rate is undefined without a denominator; never report a fake 0.0."""
     if denominator <= 0:
-        return 0.0
+        return None
     return round(numerator / denominator, 4)
 
 
 async def business_metrics(
-    db: AsyncSession, principal: Principal, days: int
+    db: AsyncSession,
+    principal: Principal,
+    days: int,
+    *,
+    team_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
+    as_of: datetime | None = None,
 ) -> DashboardMetrics:
-    start_date, end_date, start_dt = _range(days)
+    """Business dashboard for a window ending at ``as_of``.
+
+    ``as_of`` pins every time-dependent comparison (window end, overdue tasks
+    and open-ended stage dwell) so the same input always yields the same
+    snapshot. It defaults to now.
+    """
+    resolved_as_of = as_of or datetime.now(UTC)
+    start_date, end_date, start_dt = _range(days, as_of=resolved_as_of)
 
     trend_rows = (
         await db.execute(
-            _scoped(
-                select(
-                    func.date_trunc("day", Visit.visit_at).label("day"),
-                    func.count().label("visit_count"),
-                )
-                .where(
-                    Visit.deleted_at.is_(None),
-                    Visit.visit_at >= start_dt,
-                )
-                .group_by("day")
-                .order_by("day"),
+            _narrow(
+                _scoped(
+                    select(
+                        func.date_trunc("day", Visit.visit_at).label("day"),
+                        func.count().label("visit_count"),
+                    )
+                    .where(
+                        Visit.deleted_at.is_(None),
+                        Visit.visit_at >= start_dt,
+                    )
+                    .group_by("day")
+                    .order_by("day"),
+                    owner_column=Visit.owner_user_id,
+                    team_column=Visit.team_id,
+                    principal=principal,
+                ),
                 owner_column=Visit.owner_user_id,
                 team_column=Visit.team_id,
-                principal=principal,
+                team_id=team_id,
+                owner_id=owner_id,
             )
         )
     ).all()
@@ -97,19 +133,25 @@ async def business_metrics(
 
     stage_rows = (
         await db.execute(
-            _scoped(
-                select(
-                    Opportunity.stage_code,
-                    func.count().label("stage_count"),
-                    func.sum(AMOUNT_EXPR).label("amount_total"),
-                    func.count(AMOUNT_EXPR).label("amount_known"),
-                )
-                .where(Opportunity.deleted_at.is_(None))
-                .group_by(Opportunity.stage_code)
-                .order_by(Opportunity.stage_code),
+            _narrow(
+                _scoped(
+                    select(
+                        Opportunity.stage_code,
+                        func.count().label("stage_count"),
+                        func.sum(AMOUNT_EXPR).label("amount_total"),
+                        func.count(AMOUNT_EXPR).label("amount_known"),
+                    )
+                    .where(Opportunity.deleted_at.is_(None))
+                    .group_by(Opportunity.stage_code)
+                    .order_by(Opportunity.stage_code),
+                    owner_column=Opportunity.owner_user_id,
+                    team_column=Opportunity.team_id,
+                    principal=principal,
+                ),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
-                principal=principal,
+                team_id=team_id,
+                owner_id=owner_id,
             )
         )
     ).all()
@@ -130,13 +172,19 @@ async def business_metrics(
         Decimal("0"),
     )
 
-    task_stmt = _scoped(
-        select(func.count())
-        .select_from(FollowupTask)
-        .join(User, User.id == FollowupTask.assignee_id),
+    task_stmt = _narrow(
+        _scoped(
+            select(func.count())
+            .select_from(FollowupTask)
+            .join(User, User.id == FollowupTask.assignee_id),
+            owner_column=FollowupTask.assignee_id,
+            team_column=User.team_id,
+            principal=principal,
+        ),
         owner_column=FollowupTask.assignee_id,
         team_column=User.team_id,
-        principal=principal,
+        team_id=team_id,
+        owner_id=owner_id,
     )
     open_count = await db.scalar(
         task_stmt.where(FollowupTask.status == "open")
@@ -144,7 +192,7 @@ async def business_metrics(
     overdue_count = await db.scalar(
         task_stmt.where(
             FollowupTask.status == "open",
-            FollowupTask.due_at < func.now(),
+            FollowupTask.due_at < resolved_as_of,
         )
     )
     completed_count = await db.scalar(
@@ -154,13 +202,26 @@ async def business_metrics(
         )
     )
 
-    dwell = await _stage_dwell(db, principal)
-    teams = await _team_metrics(db, principal)
+    dwell = await _stage_dwell(
+        db,
+        principal,
+        team_id=team_id,
+        owner_id=owner_id,
+        as_of=resolved_as_of,
+    )
+    teams = (
+        []
+        if owner_id is not None
+        else await _team_metrics(
+            db, principal, team_id=team_id, as_of=resolved_as_of
+        )
+    )
 
     return DashboardMetrics(
         days=days,
         start_date=start_date,
         end_date=end_date,
+        as_of=resolved_as_of,
         currency=settings.llm_cost_currency,
         amount_total=total_amount if total_known else None,
         amount_known_count=total_known,
@@ -179,16 +240,30 @@ async def business_metrics(
 
 
 async def _stage_dwell(
-    db: AsyncSession, principal: Principal
+    db: AsyncSession,
+    principal: Principal,
+    *,
+    team_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
+    as_of: datetime,
 ) -> list[StageDwell]:
     opportunities = (
         await db.execute(
-            _scoped(
-                select(Opportunity.id, Opportunity.stage_code, Opportunity.created_at)
-                .where(Opportunity.deleted_at.is_(None)),
+            _narrow(
+                _scoped(
+                    select(
+                        Opportunity.id,
+                        Opportunity.stage_code,
+                        Opportunity.created_at,
+                    ).where(Opportunity.deleted_at.is_(None)),
+                    owner_column=Opportunity.owner_user_id,
+                    team_column=Opportunity.team_id,
+                    principal=principal,
+                ),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
-                principal=principal,
+                team_id=team_id,
+                owner_id=owner_id,
             )
         )
     ).all()
@@ -214,7 +289,7 @@ async def _stage_dwell(
     for event in events:
         by_opportunity.setdefault(event.opportunity_id, []).append(event)
 
-    now = datetime.now(UTC)
+    now = as_of
     totals: dict[str, float] = {}
     counts: dict[str, int] = {}
     for opportunity in opportunities:
@@ -255,76 +330,96 @@ async def _stage_dwell(
 
 
 async def _team_metrics(
-    db: AsyncSession, principal: Principal
+    db: AsyncSession,
+    principal: Principal,
+    *,
+    team_id: uuid.UUID | None = None,
+    as_of: datetime,
 ) -> list[TeamMetric]:
+    """Team aggregates from four grouped queries instead of one set per team."""
     if ScopeType(principal.scope_type) is ScopeType.OWN:
         return []
-    teams = (await db.execute(select(Team).order_by(Team.name))).scalars().all()
-    rows: list[TeamMetric] = []
-    for team in teams:
-        member_count = await db.scalar(
-            select(func.count())
-            .select_from(User)
-            .where(User.team_id == team.id, User.status == "active")
+    team_stmt = select(Team.id, Team.name).order_by(Team.name)
+    if team_id is not None:
+        team_stmt = team_stmt.where(Team.id == team_id)
+    teams = (await db.execute(team_stmt)).all()
+
+    member_rows = (
+        await db.execute(
+            select(User.team_id, func.count())
+            .where(User.status == "active")
+            .group_by(User.team_id)
         )
-        visit_count = await db.scalar(
+    ).all()
+    member_by_team = {row[0]: int(row[1]) for row in member_rows}
+
+    visit_rows = (
+        await db.execute(
             _scoped(
-                select(func.count())
-                .select_from(Visit)
-                .where(Visit.deleted_at.is_(None), Visit.team_id == team.id),
+                select(Visit.team_id, func.count())
+                .where(Visit.deleted_at.is_(None))
+                .group_by(Visit.team_id),
                 owner_column=Visit.owner_user_id,
                 team_column=Visit.team_id,
                 principal=principal,
             )
         )
-        opportunity_count = await db.scalar(
+    ).all()
+    visit_by_team = {row[0]: int(row[1]) for row in visit_rows}
+
+    opportunity_rows = (
+        await db.execute(
             _scoped(
-                select(func.count())
-                .select_from(Opportunity)
-                .where(
-                    Opportunity.team_id == team.id,
-                    Opportunity.deleted_at.is_(None),
-                ),
+                select(
+                    Opportunity.team_id,
+                    func.count(),
+                    func.sum(AMOUNT_EXPR),
+                )
+                .where(Opportunity.deleted_at.is_(None))
+                .group_by(Opportunity.team_id),
                 owner_column=Opportunity.owner_user_id,
                 team_column=Opportunity.team_id,
                 principal=principal,
             )
         )
-        amount_total = await db.scalar(
+    ).all()
+    opportunity_by_team = {
+        row[0]: (int(row[1]), row[2]) for row in opportunity_rows
+    }
+
+    overdue_rows = (
+        await db.execute(
             _scoped(
-                select(func.sum(AMOUNT_EXPR)).where(
-                    Opportunity.team_id == team.id,
-                    Opportunity.deleted_at.is_(None),
-                ),
-                owner_column=Opportunity.owner_user_id,
-                team_column=Opportunity.team_id,
-                principal=principal,
-            )
-        )
-        overdue_tasks = await db.scalar(
-            _scoped(
-                select(func.count())
+                select(User.team_id, func.count())
                 .select_from(FollowupTask)
                 .join(User, User.id == FollowupTask.assignee_id)
                 .where(
                     FollowupTask.status == "open",
-                    FollowupTask.due_at < func.now(),
-                    User.team_id == team.id,
-                ),
+                    FollowupTask.due_at < as_of,
+                )
+                .group_by(User.team_id),
                 owner_column=FollowupTask.assignee_id,
                 team_column=User.team_id,
                 principal=principal,
             )
         )
+    ).all()
+    overdue_by_team = {row[0]: int(row[1]) for row in overdue_rows}
+
+    rows: list[TeamMetric] = []
+    for team in teams:
+        opportunity_count, amount_total = opportunity_by_team.get(
+            team.id, (0, None)
+        )
         rows.append(
             TeamMetric(
                 team_id=team.id,
                 team_name=team.name,
-                member_count=int(member_count or 0),
-                visit_count=int(visit_count or 0),
-                opportunity_count=int(opportunity_count or 0),
+                member_count=member_by_team.get(team.id, 0),
+                visit_count=visit_by_team.get(team.id, 0),
+                opportunity_count=opportunity_count,
                 amount_total=amount_total,
-                overdue_task_count=int(overdue_tasks or 0),
+                overdue_task_count=overdue_by_team.get(team.id, 0),
             )
         )
     return rows
@@ -333,7 +428,7 @@ async def _team_metrics(
 async def hr_dashboard(
     db: AsyncSession, principal: Principal, days: int
 ) -> HrDashboard:
-    start_date, end_date, start_dt = _range(days)
+    start_date, end_date, start_dt = _range(days, as_of=datetime.now(UTC))
     teams = (await db.execute(select(Team).order_by(Team.name))).scalars().all()
     rows: list[HrTeamMetric] = []
     suppressed = 0

@@ -164,6 +164,40 @@ async def test_manager_metrics_include_team_rows(
     assert stages["needs_confirmed"]["amount_total"] == "100000.00"
 
 
+def _iso_z(value: datetime) -> str:
+    """Query-safe UTC instant: a trailing Z avoids '+' being read as a space."""
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+async def test_metrics_snapshot_is_reproducible_with_as_of(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    env = await _seed_metrics(db_session, org)
+    headers = auth_headers(await login(client, env["manager"].email))
+    past = datetime.now(UTC) - timedelta(days=10)
+
+    first = await client.get(
+        f"/api/dashboard/metrics?days=30&as_of={_iso_z(past)}", headers=headers
+    )
+    second = await client.get(
+        f"/api/dashboard/metrics?days=30&as_of={_iso_z(past)}", headers=headers
+    )
+    assert first.status_code == 200
+    # Same as_of must give a byte-identical snapshot, dwell included.
+    assert first.json() == second.json()
+
+    body = first.json()
+    assert body["end_date"] == past.date().isoformat()
+    # The overdue task was not overdue yet at that instant.
+    assert body["tasks"]["open_count"] == 1
+    assert body["tasks"]["overdue_count"] == 0
+    assert body["tasks"]["overdue_rate"] == 0.0
+
+    # Without as_of the same dashboard sees the task as overdue.
+    live = await client.get("/api/dashboard/metrics?days=30", headers=headers)
+    assert live.json()["tasks"]["overdue_count"] == 1
+
+
 async def test_hr_dashboard_has_no_amounts_and_suppresses_small_teams(
     client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
 ) -> None:

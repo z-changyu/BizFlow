@@ -3,8 +3,9 @@
 import csv
 import io
 import uuid
+from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from app.models import (
     Customer,
     FollowupTask,
     MetricBaseline,
+    MetricTarget,
     Opportunity,
     User,
     Visit,
@@ -21,21 +23,30 @@ from app.models import (
 from app.schemas.dashboard import (
     BaselineCreate,
     BaselineOut,
+    DashboardDefinitions,
     DashboardMetrics,
     DashboardOverview,
+    GoalDashboard,
+    GoalTargetOptions,
     HrDashboard,
+    MetricTargetCreate,
+    MetricTargetOut,
     StageMetric,
     VisitEffectiveness,
     VisitFollowupTaskResult,
+    VisitRepeatGroupPage,
 )
 from app.security.principal import CurrentUser, Principal
 from app.security.rbac import PermissionKey
 from app.security.scope import build_scope_filter
 from app.services.audit import write_audit
 from app.services.dashboard import business_metrics, hr_dashboard
+from app.services.definitions import dashboard_definitions
+from app.services.goals import goals, list_targets, target_options, upsert_target
 from app.services.visit_effectiveness import (
     create_no_progress_tasks,
     visit_effectiveness,
+    visit_effectiveness_groups,
 )
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -43,6 +54,8 @@ dashboard_read = require_permission(PermissionKey.DASHBOARD_READ)
 dashboard_write = require_permission(PermissionKey.DASHBOARD_READ, csrf=True)
 metrics_read = require_permission(PermissionKey.OPPORTUNITY_READ)
 task_write = require_permission(PermissionKey.TASK_WRITE, csrf=True)
+target_write = require_permission(PermissionKey.METRIC_TARGET_WRITE, csrf=True)
+target_read = require_permission(PermissionKey.METRIC_TARGET_WRITE)
 
 
 def _scoped(stmt, *, owner_column, team_column, principal: Principal):
@@ -52,6 +65,11 @@ def _scoped(stmt, *, owner_column, team_column, principal: Principal):
         principal=principal,
     )
     return stmt.where(predicate) if predicate is not None else stmt
+
+
+def _csv_rate(value: float | None) -> str:
+    """An undefined rate stays empty in CSV instead of becoming 0.0000."""
+    return "" if value is None else f"{value:.4f}"
 
 
 @router.get("/overview", response_model=DashboardOverview)
@@ -110,10 +128,20 @@ async def overview(
 @router.get("/metrics", response_model=DashboardMetrics)
 async def metrics(
     days: int = Query(90, ge=7, le=365),
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    as_of: datetime | None = Query(None),
     principal: Principal = Depends(metrics_read),
     db: AsyncSession = Depends(get_session),
 ) -> DashboardMetrics:
-    return await business_metrics(db, principal, days)
+    return await business_metrics(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        as_of=as_of,
+    )
 
 
 @router.get(
@@ -148,6 +176,35 @@ async def visit_effectiveness_metrics(
     )
 
 
+@router.get("/visit-effectiveness/groups", response_model=VisitRepeatGroupPage)
+async def visit_effectiveness_group_page(
+    days: int = Query(90, ge=7, le=365),
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    industry: str | None = Query(None, max_length=80),
+    action: str | None = Query(None, max_length=40),
+    progress: str | None = Query(None, max_length=10),
+    q: str | None = Query(None, max_length=120),
+    limit: int = Query(15, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> VisitRepeatGroupPage:
+    return await visit_effectiveness_groups(
+        db,
+        principal,
+        days,
+        team_id=team_id,
+        owner_id=owner_id,
+        industry=industry,
+        action=action,
+        progress=progress,
+        query=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.post(
     "/visit-effectiveness/follow-up-tasks",
     response_model=VisitFollowupTaskResult,
@@ -157,17 +214,22 @@ async def create_visit_followup_tasks(
     team_id: uuid.UUID | None = Query(None),
     owner_id: uuid.UUID | None = Query(None),
     industry: str | None = Query(None, max_length=80),
+    action: str | None = Query(None, max_length=40),
     principal: Principal = Depends(task_write),
     db: AsyncSession = Depends(get_session),
 ) -> VisitFollowupTaskResult:
-    return await create_no_progress_tasks(
-        db,
-        principal,
-        days,
-        team_id=team_id,
-        owner_id=owner_id,
-        industry=industry,
-    )
+    try:
+        return await create_no_progress_tasks(
+            db,
+            principal,
+            days,
+            team_id=team_id,
+            owner_id=owner_id,
+            industry=industry,
+            action=action,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.get("/visit-effectiveness/export")
@@ -283,8 +345,8 @@ async def export_hr_csv(
                     f"{stage}:{count}"
                     for stage, count in team.stage_distribution.items()
                 ),
-                f"{team.task_completion_rate:.4f}",
-                f"{team.overdue_rate:.4f}",
+                _csv_rate(team.task_completion_rate),
+                _csv_rate(team.overdue_rate),
             ]
         )
     await write_audit(
@@ -342,6 +404,92 @@ async def create_baseline(
         created_by=principal.user.id,
     )
     db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+@router.get("/definitions", response_model=DashboardDefinitions)
+async def definitions(
+    principal: Principal = Depends(metrics_read),
+) -> DashboardDefinitions:
+    return dashboard_definitions()
+
+
+@router.get("/goals", response_model=GoalDashboard)
+async def goal_dashboard(
+    team_id: uuid.UUID | None = Query(None),
+    owner_id: uuid.UUID | None = Query(None),
+    period_start: date | None = Query(None),
+    period_end: date | None = Query(None),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> GoalDashboard:
+    return await goals(
+        db,
+        principal,
+        team_id=team_id,
+        owner_id=owner_id,
+        period_start=period_start,
+        period_end=period_end,
+    )
+
+
+@router.get("/goals/targets", response_model=list[MetricTargetOut])
+async def list_goal_targets(
+    metric_key: str | None = Query(None, max_length=80),
+    limit: int = Query(100, ge=1, le=200),
+    principal: Principal = Depends(metrics_read),
+    db: AsyncSession = Depends(get_session),
+) -> list[MetricTarget]:
+    return await list_targets(db, metric_key=metric_key, limit=limit)
+
+
+@router.get("/goals/target-options", response_model=GoalTargetOptions)
+async def goal_target_options(
+    principal: Principal = Depends(target_read),
+    db: AsyncSession = Depends(get_session),
+) -> GoalTargetOptions:
+    return await target_options(db, principal)
+
+
+@router.post("/goals/targets", response_model=MetricTargetOut, status_code=201)
+async def save_goal_target(
+    payload: MetricTargetCreate,
+    principal: Principal = Depends(target_write),
+    db: AsyncSession = Depends(get_session),
+) -> MetricTarget:
+    try:
+        row = await upsert_target(
+            db,
+            principal,
+            metric_key=payload.metric_key,
+            scope_type=payload.scope_type,
+            team_id=payload.team_id,
+            owner_user_id=payload.owner_user_id,
+            period_start=payload.period_start,
+            period_end=payload.period_end,
+            target_value=payload.target_value,
+            unit=payload.unit,
+            notes=payload.notes,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    await write_audit(
+        db,
+        actor_user_id=principal.user.id,
+        action="metric_target.saved",
+        entity_type="dashboard",
+        after_snapshot={
+            "metric_key": row.metric_key,
+            "scope_type": row.scope_type,
+            "team_id": str(row.team_id) if row.team_id else None,
+            "owner_user_id": str(row.owner_user_id) if row.owner_user_id else None,
+            "period_start": row.period_start.isoformat(),
+            "period_end": row.period_end.isoformat(),
+            "target_value": str(row.target_value),
+        },
+    )
     await db.commit()
     await db.refresh(row)
     return row

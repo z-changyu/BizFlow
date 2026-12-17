@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search, Trash2 } from "lucide-react";
 
@@ -16,6 +16,7 @@ import {
   Skeleton,
   cn,
 } from "@/components/ui";
+import { Pager } from "@/components/data-cell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -37,12 +38,15 @@ const STATUS_TONES = {
   on_hold: "slate",
 } as const;
 
+const PAGE_SIZE = 50;
+
 export default function OpportunitiesPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [status, setStatus] = useState("");
+  const [offset, setOffset] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Opportunity | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +56,8 @@ export default function OpportunitiesPage() {
     q: deferredSearch || undefined,
     customer_id: customerId || undefined,
     status: status || undefined,
+    limit: PAGE_SIZE,
+    offset,
   });
   const customers = useCustomers();
   const canSeeUsers =
@@ -60,6 +66,11 @@ export default function OpportunitiesPage() {
   const customerMap = new Map(
     (customers.data ?? []).map((customer) => [customer.id, customer.name]),
   );
+
+  // Any filter change invalidates the current page offset.
+  useEffect(() => {
+    setOffset(0);
+  }, [deferredSearch, customerId, status]);
 
   const move = useMutation({
     mutationFn: ({
@@ -117,7 +128,8 @@ export default function OpportunitiesPage() {
     move.mutate({ opportunity, stage });
   }
 
-  const total = opportunities.data?.length ?? 0;
+  const total = opportunities.total ?? opportunities.data?.length ?? 0;
+  const pageCount = opportunities.data?.length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -176,7 +188,7 @@ export default function OpportunitiesPage() {
             <Skeleton key={stage.code} className="h-64 w-full" />
           ))}
         </div>
-      ) : total === 0 ? (
+      ) : pageCount === 0 ? (
         <EmptyState
           title="还没有商机"
           description="创建第一个商机，或调整筛选条件。"
@@ -285,6 +297,17 @@ export default function OpportunitiesPage() {
           })}
         </div>
       )}
+
+      <Pager
+        total={total}
+        limit={PAGE_SIZE}
+        offset={offset}
+        onChange={setOffset}
+        label="条商机"
+      />
+      <p className="text-[11px] text-slate-400">
+        分页展示：每页 {PAGE_SIZE} 条，阶段列上的数量是当前页内的数量；拖拽推进阶段后仍留在本页。
+      </p>
 
       <OpportunityForm
         open={createOpen}

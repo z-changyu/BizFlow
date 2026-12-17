@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -32,14 +32,42 @@ import {
 } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { STAGE_LABELS } from "@/lib/constants";
-import { formatDateTime } from "@/lib/format";
-import { useVisitEffectiveness } from "@/lib/hooks";
+import { formatDateTime, formatDays, formatRate } from "@/lib/format";
+import { useVisitEffectiveness, useVisitEffectivenessGroups } from "@/lib/hooks";
+import { NUM_CLASS, Pager } from "@/components/data-cell";
+
+const PAGE_SIZE = 15;
+
+const ACTION_COLORS = [
+  "bg-indigo-500",
+  "bg-sky-500",
+  "bg-amber-500",
+  "bg-rose-500",
+  "bg-emerald-500",
+];
 
 const PROGRESS_LABELS: Record<string, string> = {
   stage: "阶段推进",
   amount: "金额更新",
   expected_close: "签约时间更新",
 };
+
+const ACTION_LABELS: Record<string, string> = {
+  routine: "常规跟进",
+  focus: "重点跟进",
+  push: "攻坚推进",
+  escalate: "需上级介入",
+  progressed: "已推进",
+};
+
+function scopeQuery(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) search.set(key, value);
+  }
+  const text = search.toString();
+  return text ? `&${text}` : "";
+}
 
 function progressLabel(value: string | null): string {
   if (!value) return "无进展";
@@ -49,26 +77,57 @@ function progressLabel(value: string | null): string {
     .join(" + ");
 }
 
-export function VisitEffectivenessPanel() {
-  const query = useVisitEffectiveness(90);
+/** An undefined rate is neutral, never "good" or "bad". */
+function rateTone(
+  rate: number | null,
+  threshold: number,
+): "emerald" | "amber" | "sky" {
+  if (rate === null) return "sky";
+  return rate >= threshold ? "emerald" : "amber";
+}
+
+export function VisitEffectivenessPanel({
+  teamId,
+  ownerId,
+  onSelectTeam,
+  onSelectOwner,
+}: {
+  teamId?: string;
+  ownerId?: string;
+  onSelectTeam?: (teamId: string, teamName: string) => void;
+  onSelectOwner?: (ownerId: string, ownerName: string) => void;
+} = {}) {
+  const query = useVisitEffectiveness(90, { team_id: teamId, owner_id: ownerId });
   const queryClient = useQueryClient();
-  const [team, setTeam] = useState("");
   const [industry, setIndustry] = useState("");
   const [progress, setProgress] = useState("");
+  const [action, setAction] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [offset, setOffset] = useState(0);
   const [taskMessage, setTaskMessage] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
+  const scopeParams = scopeQuery({ team_id: teamId, owner_id: ownerId });
+
+  // Drill-down owns the scope: drop filters that would contradict it.
+  useEffect(() => {
+    setKeyword("");
+  }, [teamId, ownerId]);
 
   const createTasks = useMutation({
-    mutationFn: () =>
+    mutationFn: (action?: string) =>
       apiFetch<{ created: number; skipped: number }>(
-        "/dashboard/visit-effectiveness/follow-up-tasks?days=90",
+        `/dashboard/visit-effectiveness/follow-up-tasks?days=90${scopeParams}${
+          action ? `&action=${encodeURIComponent(action)}` : ""
+        }`,
         { method: "POST" },
       ),
-    onSuccess: (result) => {
+    onSuccess: (result, action) => {
       setTaskError(null);
+      const scope = action
+        ? `「${ACTION_LABELS[action] ?? action}」类别`
+        : "全部无进展组";
       setTaskMessage(
-        `已创建 ${result.created} 个跟进任务，跳过 ${result.skipped} 个已存在任务。`,
+        `${scope}：已创建 ${result.created} 个跟进任务，跳过 ${result.skipped} 个已存在任务。`,
       );
       void queryClient.invalidateQueries({
         queryKey: ["dashboard", "visit-effectiveness"],
@@ -84,24 +143,21 @@ export function VisitEffectivenessPanel() {
   });
 
   const data = query.data;
-  const groups = useMemo(() => {
-    const text = keyword.trim().toLowerCase();
-    return (data?.repeat_groups ?? []).filter((item) => {
-      if (team && item.team_name !== team) return false;
-      if (industry && item.industry !== industry) return false;
-      if (progress === "yes" && !item.progressed) return false;
-      if (progress === "no" && item.progressed) return false;
-      if (
-        text &&
-        !`${item.customer_name} ${item.opportunity_name ?? ""} ${item.owner_name}`
-          .toLowerCase()
-          .includes(text)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [data, team, industry, progress, keyword]);
+  const groupPage = useVisitEffectivenessGroups(90, {
+    team_id: teamId,
+    owner_id: ownerId,
+    industry: industry || undefined,
+    action: action || undefined,
+    progress: progress || undefined,
+    q: keyword.trim() || undefined,
+    limit: PAGE_SIZE,
+    offset,
+  });
+
+  // Any filter change invalidates the current page offset.
+  useEffect(() => {
+    setOffset(0);
+  }, [teamId, ownerId, industry, action, progress, keyword]);
 
   if (query.isLoading) {
     return (
@@ -123,10 +179,20 @@ export function VisitEffectivenessPanel() {
 
   const summary = data.summary;
   const maxVisits = Math.max(1, ...data.people.map((item) => item.visits));
-  const teamNames = [...new Set(data.teams.map((item) => item.team_name))];
+  const plottable = data.people.filter((item) => item.push_rate !== null);
+  const unplottableCount = data.people.length - plottable.length;
   const industries = [
     ...new Set(data.segments.map((item) => item.industry)),
   ];
+  const groups = groupPage.data?.items ?? [];
+  const groupTotal = groupPage.data?.total ?? 0;
+  const actionSummary = groupPage.data?.action_summary ?? data.action_summary;
+  const selectedActionCount =
+    actionSummary.find((item) => item.action === action)?.group_count ?? 0;
+  const actionTotal = Math.max(
+    1,
+    actionSummary.reduce((sum, item) => sum + item.group_count, 0),
+  );
   const funnel = [
     { label: "已完成拜访", value: summary.completed_visits },
     { label: "关联商机", value: summary.linked_visits },
@@ -149,7 +215,7 @@ export function VisitEffectivenessPanel() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="/api/dashboard/visit-effectiveness/export?days=90"
+            href={`/api/dashboard/visit-effectiveness/export?days=90${scopeParams}`}
             className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5" />
@@ -158,7 +224,7 @@ export function VisitEffectivenessPanel() {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => createTasks.mutate()}
+            onClick={() => createTasks.mutate(undefined)}
             loading={createTasks.isPending}
             disabled={summary.no_progress_groups === 0}
           >
@@ -170,6 +236,10 @@ export function VisitEffectivenessPanel() {
           </span>
         </div>
       </div>
+      <p className="text-[11px] text-slate-400">
+        「生成跟进任务」只为全部无进展组建任务；「已推进」类别不会生成任务。
+        需要按行动类别建任务时，先在下方行动清单里选中类别。
+      </p>
 
       {taskMessage ? <Alert>{taskMessage}</Alert> : null}
       {taskError ? <Alert>{taskError}</Alert> : null}
@@ -177,17 +247,17 @@ export function VisitEffectivenessPanel() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="有效拜访率"
-          value={`${(summary.effective_visit_rate * 100).toFixed(1)}%`}
+          value={formatRate(summary.effective_visit_rate)}
           hint={`${summary.effective_visits} / ${summary.completed_visits} 次拜访产生已确认进展`}
           icon={<CheckCircle2 className="h-5 w-5" />}
-          tone={summary.effective_visit_rate >= 0.5 ? "emerald" : "amber"}
+          tone={rateTone(summary.effective_visit_rate, 0.5)}
         />
         <StatCard
           label="重复拜访推动率"
-          value={`${(summary.push_rate * 100).toFixed(1)}%`}
+          value={formatRate(summary.push_rate)}
           hint={`${summary.progressed_groups} / ${summary.repeat_groups} 个重复拜访组有进展`}
           icon={<Repeat2 className="h-5 w-5" />}
-          tone={summary.push_rate >= 0.5 ? "emerald" : "amber"}
+          tone={rateTone(summary.push_rate, 0.5)}
         />
         <StatCard
           label="无进展重复拜访"
@@ -198,23 +268,21 @@ export function VisitEffectivenessPanel() {
         />
         <StatCard
           label="拜访商机覆盖率"
-          value={`${(summary.opportunity_coverage_rate * 100).toFixed(1)}%`}
+          value={formatRate(summary.opportunity_coverage_rate)}
           hint={`${summary.linked_visits} / ${summary.completed_visits} 次拜访已关联商机`}
           icon={<Target className="h-5 w-5" />}
-          tone={
-            summary.opportunity_coverage_rate >= 0.7 ? "emerald" : "amber"
-          }
+          tone={rateTone(summary.opportunity_coverage_rate, 0.7)}
         />
         <StatCard
           label="客户覆盖率"
-          value={`${(summary.coverage_rate * 100).toFixed(1)}%`}
+          value={formatRate(summary.coverage_rate)}
           hint={`覆盖 ${summary.covered_customers} / 负责 ${summary.assigned_customers} 家客户`}
           icon={<Users className="h-5 w-5" />}
           tone="sky"
         />
         <StatCard
           label="平均跟进间隔"
-          value={`${summary.avg_days_between_visits.toFixed(1)} 天`}
+          value={formatDays(summary.avg_days_between_visits)}
           hint="同一客户相邻两次已完成拜访的平均间隔"
           icon={<Timer className="h-5 w-5" />}
           tone="sky"
@@ -232,31 +300,41 @@ export function VisitEffectivenessPanel() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {funnel.map((item, index) => (
-              <div key={item.label}>
-                <div className="mb-1 flex items-center justify-between text-xs">
-                  <span className="text-slate-600">{item.label}</span>
-                  <span className="font-medium text-slate-900">{item.value}</span>
+            <div
+              role="img"
+              aria-label={funnel
+                .map((item) => `${item.label} ${item.value}`)
+                .join("，")}
+              className="space-y-3"
+            >
+              {funnel.map((item, index) => (
+                <div key={item.label}>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="text-slate-600">{item.label}</span>
+                    <span className="font-medium text-slate-900 tabular-nums">
+                      {item.value}
+                    </span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={[
+                        "h-full rounded-full",
+                        index === 0
+                          ? "bg-indigo-500"
+                          : index === 1
+                            ? "bg-sky-500"
+                            : index === 2
+                              ? "bg-emerald-500"
+                              : "bg-amber-500",
+                      ].join(" ")}
+                      style={{
+                        width: `${Math.max(2, (item.value / funnelMax) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={[
-                      "h-full rounded-full",
-                      index === 0
-                        ? "bg-indigo-500"
-                        : index === 1
-                          ? "bg-sky-500"
-                          : index === 2
-                            ? "bg-emerald-500"
-                            : "bg-amber-500",
-                    ].join(" ")}
-                    style={{
-                      width: `${Math.max(2, (item.value / funnelMax) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
             <p className="pt-1 text-[11px] text-slate-400">
               赢单商机按关联商机去重统计；无关联商机的拜访不计入进展层。
             </p>
@@ -305,10 +383,10 @@ export function VisitEffectivenessPanel() {
                     </text>
                   </g>
                 ))}
-                {data.people.slice(0, 20).map((person) => {
+                {plottable.slice(0, 20).map((person) => {
                   const x = 58 + (person.visits / maxVisits) * 520;
-                  const y = 190 - person.push_rate * 160;
-                  const radius = 4 + person.coverage_rate * 9;
+                  const y = 190 - (person.push_rate ?? 0) * 160;
+                  const radius = 4 + (person.coverage_rate ?? 0) * 9;
                   return (
                     <g key={person.owner_user_id ?? person.owner_name}>
                       <circle
@@ -322,8 +400,8 @@ export function VisitEffectivenessPanel() {
                       >
                         <title>
                           {person.owner_name} · 拜访 {person.visits} 次 · 推动率{" "}
-                          {(person.push_rate * 100).toFixed(0)}% · 覆盖{" "}
-                          {(person.coverage_rate * 100).toFixed(0)}%
+                          {formatRate(person.push_rate, 0)} · 覆盖{" "}
+                          {formatRate(person.coverage_rate, 0)}
                         </title>
                       </circle>
                       <text
@@ -349,6 +427,11 @@ export function VisitEffectivenessPanel() {
                 </text>
               </svg>
             )}
+            {unplottableCount > 0 ? (
+              <p className="mt-2 text-[11px] text-slate-400">
+                {unplottableCount} 人因没有重复拜访组，推动率无分母，未绘制在图上。
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -364,39 +447,71 @@ export function VisitEffectivenessPanel() {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="min-w-full text-sm">
+            <caption className="sr-only">团队维度的拜访效能指标</caption>
             <thead>
               <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
-                <th className="py-2 pr-4 font-medium">团队</th>
-                <th className="py-2 pr-4 font-medium">拜访</th>
-                <th className="py-2 pr-4 font-medium">覆盖客户</th>
-                <th className="py-2 pr-4 font-medium">覆盖率</th>
-                <th className="py-2 pr-4 font-medium">重复拜访组</th>
-                <th className="py-2 pr-4 font-medium">推动率</th>
-                <th className="py-2 font-medium">无进展</th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  团队
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  拜访
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  覆盖客户
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  覆盖率
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  重复拜访组
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  推动率
+                </th>
+                <th scope="col" className="py-2 font-medium">
+                  无进展
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.teams.map((item) => (
                 <tr key={item.team_id ?? item.team_name}>
-                  <td className="py-2.5 pr-4 font-medium text-slate-800">
-                    {item.team_name}
+                  <td className="sticky left-0 bg-white py-2.5 pr-4 font-medium text-slate-800 md:static">
+                    {onSelectTeam && item.team_id && !ownerId ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTeam(item.team_id!, item.team_name)}
+                        className="inline-flex items-center gap-1 text-left text-indigo-600 hover:text-indigo-700"
+                      >
+                        {item.team_name}
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    ) : (
+                      item.team_name
+                    )}
                   </td>
-                  <td className="py-2.5 pr-4 text-slate-600">{item.visits}</td>
-                  <td className="py-2.5 pr-4 text-slate-600">
+                  <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                    {item.visits}
+                  </td>
+                  <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
                     {item.covered_customers} / {item.assigned_customers}
                   </td>
-                  <td className="py-2.5 pr-4 text-slate-600">
-                    {(item.coverage_rate * 100).toFixed(0)}%
+                  <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                    {formatRate(item.coverage_rate, 0)}
                   </td>
-                  <td className="py-2.5 pr-4 text-slate-600">
+                  <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
                     {item.repeat_groups}
                   </td>
                   <td className="py-2.5 pr-4">
-                    <Badge tone={item.push_rate >= 0.5 ? "emerald" : "amber"}>
-                      {(item.push_rate * 100).toFixed(0)}%
-                    </Badge>
+                    {item.push_rate === null ? (
+                      <span className="text-xs text-slate-300">—</span>
+                    ) : (
+                      <Badge tone={item.push_rate >= 0.5 ? "emerald" : "amber"}>
+                        {formatRate(item.push_rate, 0)}
+                      </Badge>
+                    )}
                   </td>
-                  <td className="py-2.5 text-slate-600">
+                  <td className="py-2.5 text-slate-600 tabular-nums">
                     {item.no_progress_groups}
                   </td>
                 </tr>
@@ -414,6 +529,193 @@ export function VisitEffectivenessPanel() {
       <Card>
         <CardHeader>
           <div>
+            <CardTitle>人员维度</CardTitle>
+            <p className="mt-1 text-xs text-slate-500">
+              点击负责人可下钻到个人明细；下钻后所有指标按该负责人重新计算。
+            </p>
+          </div>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {data.people.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-400">
+              当前范围没有人员数据，或当前角色不可见人员明细。
+            </p>
+          ) : (
+            <table className="min-w-full text-sm">
+              <caption className="sr-only">人员维度的拜访效能指标</caption>
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    负责人
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    团队
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    拜访
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    覆盖客户
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    覆盖率
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    重复拜访组
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    推动率
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    无进展
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.people.map((item) => {
+                  const ownerKey = item.owner_user_id;
+                  return (
+                    <tr key={ownerKey ?? item.owner_name}>
+                      <td className="sticky left-0 bg-white py-2.5 pr-4 font-medium text-slate-800 md:static">
+                        {onSelectOwner && ownerKey && !ownerId ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectOwner(ownerKey, item.owner_name)}
+                            className="inline-flex items-center gap-1 text-left text-indigo-600 hover:text-indigo-700"
+                          >
+                            {item.owner_name}
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        ) : (
+                          item.owner_name
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs text-slate-500">
+                        {item.team_name ?? "未分组"}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                        {item.visits}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                        {item.covered_customers} / {item.assigned_customers}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                        {formatRate(item.coverage_rate, 0)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                        {item.repeat_groups}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
+                        {formatRate(item.push_rate, 0)}
+                      </td>
+                      <td className="py-2.5 text-slate-600 tabular-nums">
+                        {item.no_progress_groups}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>行动清单</CardTitle>
+            <p className="mt-1 text-xs text-slate-500">
+              按无进展天数把重复拜访组分成行动类别；点击类别筛选下方真实明细。
+            </p>
+          </div>
+          {action ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {action === "progressed" ? (
+                <span className="text-[11px] text-slate-400">
+                  「已推进」类别不生成跟进任务。
+                </span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid="action-create-tasks"
+                  onClick={() => createTasks.mutate(action)}
+                  loading={createTasks.isPending}
+                  disabled={selectedActionCount === 0}
+                >
+                  <ListPlus className="h-3.5 w-3.5" />
+                  为「{ACTION_LABELS[action] ?? action}」生成任务
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setAction("")}>
+                清除行动筛选
+              </Button>
+            </div>
+          ) : null}
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div
+            className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100"
+            role="img"
+            aria-label={actionSummary
+              .map((item) => `${item.label} ${item.group_count} 组`)
+              .join("，")}
+          >
+            {actionSummary.map((item, index) => (
+              <div
+                key={item.action}
+                className={ACTION_COLORS[index % ACTION_COLORS.length]}
+                style={{ width: `${(item.group_count / actionTotal) * 100}%` }}
+              />
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+            {actionSummary.map((item, index) => (
+              <button
+                key={item.action}
+                type="button"
+                aria-pressed={action === item.action}
+                onClick={() =>
+                  setAction((current) =>
+                    current === item.action ? "" : item.action,
+                  )
+                }
+                className={`rounded-xl border p-3 text-left transition ${
+                  action === item.action
+                    ? "border-indigo-300 bg-indigo-50/60"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs text-slate-600">
+                  <i
+                    aria-hidden="true"
+                    className={`h-2 w-2 rounded-sm ${ACTION_COLORS[index % ACTION_COLORS.length]}`}
+                  />
+                  {item.label}
+                </span>
+                <span
+                  className={`mt-1 block text-lg font-semibold text-slate-900 ${NUM_CLASS}`}
+                >
+                  {item.group_count}
+                  <span className="ml-1 text-[11px] font-normal text-slate-500">
+                    组
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-[11px] text-slate-400">
+                  {item.description}
+                  {item.group_count > 0
+                    ? ` · ${item.customer_count} 家客户 · 最长 ${item.max_no_progress_days} 天`
+                    : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
             <CardTitle>重复拜访明细</CardTitle>
             <p className="mt-1 text-xs text-slate-500">
               同一客户 + 商机 + 负责人 ≥2 次已完成拜访；按无进展优先排序。
@@ -422,18 +724,6 @@ export function VisitEffectivenessPanel() {
         </CardHeader>
         <CardContent>
           <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-            <Select
-              value={team}
-              onChange={(event) => setTeam(event.target.value)}
-              className="sm:w-40"
-            >
-              <option value="">全部团队</option>
-              {teamNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
             <Select
               value={industry}
               onChange={(event) => setIndustry(event.target.value)}
@@ -461,7 +751,9 @@ export function VisitEffectivenessPanel() {
               placeholder="搜索客户 / 商机 / 负责人"
             />
           </div>
-          {groups.length === 0 ? (
+          {groupPage.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : groups.length === 0 ? (
             <EmptyState
               title="没有重复拜访组"
               description="当前筛选条件下没有 ≥2 次拜访的客户/商机。"
@@ -469,16 +761,36 @@ export function VisitEffectivenessPanel() {
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
+                <caption className="sr-only">重复拜访组明细</caption>
                 <thead>
                   <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
-                    <th className="py-2 pr-4 font-medium">客户 / 商机</th>
-                    <th className="py-2 pr-4 font-medium">负责人</th>
-                    <th className="py-2 pr-4 font-medium">次数</th>
-                    <th className="py-2 pr-4 font-medium">最近拜访</th>
-                    <th className="py-2 pr-4 font-medium">当前阶段</th>
-                    <th className="py-2 pr-4 font-medium">进展</th>
-                    <th className="py-2 pr-4 font-medium">无进展天数</th>
-                    <th className="py-2 font-medium">证据</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      客户 / 商机
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      负责人
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      次数
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      最近拜访
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      当前阶段
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      进展
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      无进展天数
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      行动
+                    </th>
+                    <th scope="col" className="py-2 font-medium">
+                      证据
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -487,7 +799,7 @@ export function VisitEffectivenessPanel() {
                       key={`${item.customer_id}-${item.opportunity_id}-${item.owner_user_id}`}
                       className="align-top"
                     >
-                      <td className="py-2.5 pr-4">
+                      <td className="sticky left-0 bg-white py-2.5 pr-4 md:static">
                         <Link
                           href={`/customers/${item.customer_id}`}
                           className="font-medium text-slate-800 hover:text-indigo-600"
@@ -504,10 +816,10 @@ export function VisitEffectivenessPanel() {
                           {item.team_name ?? "未分组"}
                         </p>
                       </td>
-                      <td className="py-2.5 pr-4 text-slate-600">
+                      <td className="py-2.5 pr-4 text-slate-600 tabular-nums">
                         {item.visit_count}
                       </td>
-                      <td className="py-2.5 pr-4 text-xs text-slate-500">
+                      <td className="py-2.5 pr-4 text-xs text-slate-500 tabular-nums">
                         {formatDateTime(item.last_visit_at)}
                       </td>
                       <td className="py-2.5 pr-4 text-xs text-slate-600">
@@ -529,8 +841,23 @@ export function VisitEffectivenessPanel() {
                           </Badge>
                         )}
                       </td>
-                      <td className="py-2.5 pr-4 text-xs text-slate-600">
+                      <td className="py-2.5 pr-4 text-xs text-slate-600 tabular-nums">
                         {item.progressed ? "—" : `${item.no_progress_days} 天`}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <Badge
+                          tone={
+                            item.action === "progressed"
+                              ? "emerald"
+                              : item.action === "escalate"
+                                ? "rose"
+                                : item.action === "push"
+                                  ? "amber"
+                                  : "slate"
+                          }
+                        >
+                          {item.action_label}
+                        </Badge>
                       </td>
                       <td className="max-w-[240px] py-2.5 text-xs text-slate-500">
                         {item.progress_evidence ?? "—"}
@@ -541,8 +868,15 @@ export function VisitEffectivenessPanel() {
               </table>
             </div>
           )}
-          <p className="mt-2 text-[11px] text-slate-400">
-            共 {groups.length} 组；无进展组会按最近拜访时间继续累计天数。
+          <Pager
+            total={groupTotal}
+            limit={PAGE_SIZE}
+            offset={offset}
+            onChange={setOffset}
+            label="组"
+          />
+          <p className="mt-1 text-[11px] text-slate-400">
+            无进展组会按最近拜访时间继续累计天数；行动类别由无进展天数推导。
           </p>
         </CardContent>
       </Card>

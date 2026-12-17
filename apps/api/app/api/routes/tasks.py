@@ -22,6 +22,7 @@ from app.services.access import (
     get_scoped_visit,
 )
 from app.services.audit import write_audit
+from app.services.pagination import paginate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 task_read = require_permission(PermissionKey.TASK_READ)
@@ -30,6 +31,7 @@ task_write = require_permission(PermissionKey.TASK_WRITE, csrf=True)
 
 @router.get("", response_model=list[TaskOut])
 async def list_tasks(
+    response: Response,
     status: TaskStatus | None = Query(None),
     assignee_id: uuid.UUID | None = Query(None),
     opportunity_id: uuid.UUID | None = Query(None),
@@ -46,8 +48,6 @@ async def list_tasks(
             FollowupTask.due_at.asc().nulls_last(),
             FollowupTask.created_at.desc(),
         )
-        .limit(limit)
-        .offset(offset)
     )
     predicate = build_scope_filter(
         owner_column=FollowupTask.assignee_id,
@@ -67,7 +67,9 @@ async def list_tasks(
             FollowupTask.due_at < func.now(),
             FollowupTask.status == TaskStatus.OPEN.value,
         )
-    return list((await db.execute(stmt)).scalars().all())
+    return await paginate(
+        db, stmt, limit=limit, offset=offset, response=response
+    )
 
 
 @router.post("", response_model=TaskOut, status_code=201)

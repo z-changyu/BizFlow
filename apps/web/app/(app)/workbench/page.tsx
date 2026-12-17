@@ -33,6 +33,9 @@ import {
   StatCard,
 } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
+import { GoalsSection } from "@/components/goal-progress";
+import { DefinitionFooter } from "@/components/definition-footer";
+import { PartialMark } from "@/components/data-cell";
 import { VisitEffectivenessPanel } from "@/components/visit-effectiveness-panel";
 import { useAuth } from "@/lib/auth";
 import {
@@ -41,7 +44,7 @@ import {
   TASK_PRIORITY_LABELS,
   VISIT_STATUS_LABELS,
 } from "@/lib/constants";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDays, formatMoney, formatRate } from "@/lib/format";
 import {
   useBaselines,
   useCustomerMap,
@@ -64,11 +67,15 @@ export default function WorkbenchPage() {
 
 function BusinessWorkbench() {
   const { user } = useAuth();
+  const [scope, setScope] = useState<DrillScope>({});
   const customers = useCustomerMap();
   const opportunities = useOpportunities();
   const tasks = useTasks({ status: "open" });
   const visits = useVisits();
-  const metrics = useDashboardMetrics(90);
+  const metrics = useDashboardMetrics(90, {
+    team_id: scope.teamId,
+    owner_id: scope.ownerId,
+  });
   const baselines = useBaselines();
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
@@ -102,6 +109,8 @@ function BusinessWorkbench() {
       />
 
       {error ? <Alert>{error.message}</Alert> : null}
+
+      <ScopeBreadcrumb scope={scope} onChange={setScope} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -140,12 +149,23 @@ function BusinessWorkbench() {
         />
       </div>
 
+      <GoalsSection teamId={scope.teamId} ownerId={scope.ownerId} />
+
       <BusinessMetricsSection
         metrics={metrics.data}
         loading={metrics.isLoading}
+        ownerId={scope.ownerId}
+        onSelectTeam={(teamId, teamName) => setScope({ teamId, teamName })}
       />
 
-      <VisitEffectivenessPanel />
+      <VisitEffectivenessPanel
+        teamId={scope.teamId}
+        ownerId={scope.ownerId}
+        onSelectTeam={(teamId, teamName) => setScope({ teamId, teamName })}
+        onSelectOwner={(ownerId, ownerName) =>
+          setScope((current) => ({ ...current, ownerId, ownerName }))
+        }
+      />
 
       <BaselineSummary baselines={baselines.data ?? []} />
 
@@ -283,7 +303,79 @@ function BusinessWorkbench() {
           </CardContent>
         </Card>
       </div>
+
+      <DefinitionFooter periodLabel="近 90 天滚动窗口" />
     </div>
+  );
+}
+
+type DrillScope = {
+  teamId?: string;
+  teamName?: string;
+  ownerId?: string;
+  ownerName?: string;
+};
+
+function ScopeBreadcrumb({
+  scope,
+  onChange,
+}: {
+  scope: DrillScope;
+  onChange: (next: DrillScope) => void;
+}) {
+  if (!scope.teamId && !scope.ownerId) return null;
+  return (
+    <nav
+      aria-label="数据范围"
+      data-testid="scope-breadcrumb"
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500"
+    >
+      <button
+        type="button"
+        onClick={() => onChange({})}
+        className="font-medium text-slate-600 hover:text-indigo-600"
+      >
+        全部数据范围
+      </button>
+      {scope.teamId ? (
+        <>
+          <span aria-hidden="true" className="text-slate-300">
+            /
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              onChange({ teamId: scope.teamId, teamName: scope.teamName })
+            }
+            className="font-medium text-slate-600 hover:text-indigo-600"
+          >
+            {scope.teamName ?? "团队"}
+          </button>
+        </>
+      ) : null}
+      {scope.ownerId ? (
+        <>
+          <span aria-hidden="true" className="text-slate-300">
+            /
+          </span>
+          <span className="font-semibold text-slate-800">
+            {scope.ownerName ?? "负责人"}
+          </span>
+        </>
+      ) : null}
+      <button
+        type="button"
+        onClick={() =>
+          scope.ownerId
+            ? onChange({ teamId: scope.teamId, teamName: scope.teamName })
+            : onChange({})
+        }
+        className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 px-2 text-slate-600 transition hover:bg-slate-50"
+      >
+        <span aria-hidden="true">←</span>
+        返回上一级
+      </button>
+    </nav>
   );
 }
 
@@ -316,18 +408,6 @@ function QuickAction({
   );
 }
 
-function formatMoney(value: string | null, currency = "CNY"): string {
-  if (!value) return "待确认";
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return value;
-  if (Math.abs(amount) >= 10000) {
-    return `${currency} ${(amount / 10000).toLocaleString("zh-CN", {
-      maximumFractionDigits: 1,
-    })} 万`;
-  }
-  return `${currency} ${amount.toLocaleString("zh-CN")}`;
-}
-
 function MetricBar({
   label,
   value,
@@ -337,16 +417,22 @@ function MetricBar({
   label: string;
   value: number;
   max: number;
-  hint?: string;
+  hint?: React.ReactNode;
 }) {
   const width = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
   return (
     <div>
       <div className="flex items-center justify-between text-xs">
         <span className="text-slate-600">{label}</span>
-        <span className="font-medium text-slate-800">{hint ?? value}</span>
+        <span className="font-medium text-slate-800 tabular-nums">
+          {hint ?? value}
+        </span>
       </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+      <div
+        className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100"
+        role="img"
+        aria-label={`${label}：${value}，占最大值 ${max} 的 ${width}%`}
+      >
         <div
           className="h-full rounded-full bg-indigo-500"
           style={{ width: `${width}%` }}
@@ -359,9 +445,13 @@ function MetricBar({
 function BusinessMetricsSection({
   metrics,
   loading,
+  ownerId,
+  onSelectTeam,
 }: {
   metrics?: DashboardMetrics;
   loading: boolean;
+  ownerId?: string;
+  onSelectTeam?: (teamId: string, teamName: string) => void;
 }) {
   if (loading) {
     return (
@@ -378,14 +468,17 @@ function BusinessMetricsSection({
     1,
     ...metrics.stage_distribution.map((item) => item.count),
   );
+  const dwellSamples = metrics.stage_dwell.reduce(
+    (sum, item) => sum + item.sample_size,
+    0,
+  );
   const avgDwell =
-    metrics.stage_dwell.length > 0
+    dwellSamples > 0
       ? metrics.stage_dwell.reduce(
           (sum, item) => sum + item.avg_days * item.sample_size,
           0,
-        ) /
-        metrics.stage_dwell.reduce((sum, item) => sum + item.sample_size, 0)
-      : 0;
+        ) / dwellSamples
+      : null;
   return (
     <div data-testid="business-metrics" className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -398,14 +491,14 @@ function BusinessMetricsSection({
         />
         <StatCard
           label="任务逾期率"
-          value={`${(metrics.tasks.overdue_rate * 100).toFixed(1)}%`}
+          value={formatRate(metrics.tasks.overdue_rate)}
           hint={`逾期 ${metrics.tasks.overdue_count} / 待办 ${metrics.tasks.open_count}`}
           icon={<AlertTriangle className="h-5 w-5" />}
           tone={metrics.tasks.overdue_count > 0 ? "amber" : "emerald"}
         />
         <StatCard
           label="阶段平均停留"
-          value={`${avgDwell.toFixed(1)} 天`}
+          value={formatDays(avgDwell)}
           hint="按阶段事件加权"
           icon={<Timer className="h-5 w-5" />}
           tone="sky"
@@ -430,7 +523,14 @@ function BusinessMetricsSection({
             </div>
           </CardHeader>
           <CardContent>
-            <div className="flex h-40 items-end gap-1">
+            <div
+              className="flex h-40 items-end gap-1"
+              role="img"
+              aria-label={`${metrics.start_date} 至 ${metrics.end_date} 的每日拜访量，共 ${metrics.visit_trend.length} 天，合计 ${metrics.visit_trend.reduce(
+                (sum, point) => sum + point.count,
+                0,
+              )} 次，单日最高 ${maxTrend} 次`}
+            >
               {metrics.visit_trend.map((point) => (
                 <div
                   key={point.date}
@@ -466,10 +566,18 @@ function BusinessMetricsSection({
                   label={STAGE_LABELS[item.stage_code] ?? item.stage_code}
                   value={item.count}
                   max={maxStage}
-                  hint={`${item.count} 个 · ${formatMoney(
-                    item.amount_total,
-                    metrics.currency,
-                  )}`}
+                  hint={
+                    <>
+                      {`${item.count} 个 · ${formatMoney(
+                        item.amount_total,
+                        metrics.currency,
+                      )}`}
+                      {item.amount_known_count > 0 &&
+                      item.amount_unknown_count > 0 ? (
+                        <PartialMark />
+                      ) : null}
+                    </>
+                  }
                 />
               ))
             )}
@@ -524,29 +632,59 @@ function BusinessMetricsSection({
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
+                  <caption className="sr-only">团队聚合指标</caption>
                   <thead className="text-slate-400">
                     <tr>
-                      <th className="pb-2">团队</th>
-                      <th className="pb-2">成员</th>
-                      <th className="pb-2">拜访</th>
-                      <th className="pb-2">商机</th>
-                      <th className="pb-2">金额</th>
-                      <th className="pb-2">逾期</th>
+                      <th scope="col" className="pb-2">
+                        团队
+                      </th>
+                      <th scope="col" className="pb-2">
+                        成员
+                      </th>
+                      <th scope="col" className="pb-2">
+                        拜访
+                      </th>
+                      <th scope="col" className="pb-2">
+                        商机
+                      </th>
+                      <th scope="col" className="pb-2">
+                        金额
+                      </th>
+                      <th scope="col" className="pb-2">
+                        逾期
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {metrics.teams.map((team) => (
                       <tr key={team.team_id}>
-                        <td className="py-2 font-medium text-slate-700">
-                          {team.team_name}
+                        <td className="sticky left-0 bg-white py-2 font-medium text-slate-700 md:static">
+                          {onSelectTeam && !ownerId ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelectTeam(team.team_id, team.team_name)
+                              }
+                              className="inline-flex items-center gap-1 text-left text-indigo-600 hover:text-indigo-700"
+                            >
+                              {team.team_name}
+                              <span aria-hidden="true">→</span>
+                            </button>
+                          ) : (
+                            team.team_name
+                          )}
                         </td>
-                        <td className="py-2">{team.member_count}</td>
-                        <td className="py-2">{team.visit_count}</td>
-                        <td className="py-2">{team.opportunity_count}</td>
-                        <td className="py-2">
+                        <td className="py-2 tabular-nums">{team.member_count}</td>
+                        <td className="py-2 tabular-nums">{team.visit_count}</td>
+                        <td className="py-2 tabular-nums">
+                          {team.opportunity_count}
+                        </td>
+                        <td className="py-2 tabular-nums">
                           {formatMoney(team.amount_total, metrics.currency)}
                         </td>
-                        <td className="py-2">{team.overdue_task_count}</td>
+                        <td className="py-2 tabular-nums">
+                          {team.overdue_task_count}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -657,26 +795,43 @@ function HrMetricsSection({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
+              <caption className="sr-only">HR 白名单团队聚合</caption>
               <thead className="text-slate-400">
                 <tr>
-                  <th className="pb-2">团队</th>
-                  <th className="pb-2">成员</th>
-                  <th className="pb-2">拜访</th>
-                  <th className="pb-2">商机</th>
-                  <th className="pb-2">阶段分布</th>
-                  <th className="pb-2">完成率</th>
-                  <th className="pb-2">逾期率</th>
+                  <th scope="col" className="pb-2">
+                    团队
+                  </th>
+                  <th scope="col" className="pb-2">
+                    成员
+                  </th>
+                  <th scope="col" className="pb-2">
+                    拜访
+                  </th>
+                  <th scope="col" className="pb-2">
+                    商机
+                  </th>
+                  <th scope="col" className="pb-2">
+                    阶段分布
+                  </th>
+                  <th scope="col" className="pb-2">
+                    完成率
+                  </th>
+                  <th scope="col" className="pb-2">
+                    逾期率
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {dashboard.teams.map((team) => (
                   <tr key={team.team_id}>
-                    <td className="py-2 font-medium text-slate-700">
+                    <td className="sticky left-0 bg-white py-2 font-medium text-slate-700 md:static">
                       {team.team_name}
                     </td>
-                    <td className="py-2">{team.member_count}</td>
-                    <td className="py-2">{team.visit_count}</td>
-                    <td className="py-2">{team.opportunity_count}</td>
+                    <td className="py-2 tabular-nums">{team.member_count}</td>
+                    <td className="py-2 tabular-nums">{team.visit_count}</td>
+                    <td className="py-2 tabular-nums">
+                      {team.opportunity_count}
+                    </td>
                     <td className="py-2">
                       {Object.entries(team.stage_distribution)
                         .map(
@@ -685,11 +840,11 @@ function HrMetricsSection({
                         )
                         .join(" · ") || "—"}
                     </td>
-                    <td className="py-2">
-                      {(team.task_completion_rate * 100).toFixed(1)}%
+                    <td className="py-2 tabular-nums">
+                      {formatRate(team.task_completion_rate)}
                     </td>
-                    <td className="py-2">
-                      {(team.overdue_rate * 100).toFixed(1)}%
+                    <td className="py-2 tabular-nums">
+                      {formatRate(team.overdue_rate)}
                     </td>
                   </tr>
                 ))}
@@ -870,6 +1025,8 @@ function HrOverview() {
           单笔金额与客户敏感信息不会返回。完整经营看板与图表将在 P5 提供。
         </CardContent>
       </Card>
+
+      <DefinitionFooter periodLabel="近 90 天滚动窗口" />
     </div>
   );
 }

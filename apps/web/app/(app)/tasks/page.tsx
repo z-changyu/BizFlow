@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 
@@ -14,6 +14,7 @@ import {
   PageHeader,
   Skeleton,
 } from "@/components/ui";
+import { Pager } from "@/components/data-cell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -46,15 +47,27 @@ const STATUS_TONES = {
 
 type Tab = "open" | "done" | "all";
 
+const PAGE_SIZE = 20;
+
 export default function TasksPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("open");
+  const [offset, setOffset] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const tasks = useTasks();
+  // Filtering and paging both happen server-side; the tab counts come from the
+  // total header of a one-row probe so we never fetch the whole list.
+  const tasks = useTasks({
+    status: tab === "all" ? undefined : tab,
+    limit: PAGE_SIZE,
+    offset,
+  });
+  const openCount = useTasks({ status: "open", limit: 1 }).total ?? 0;
+  const doneCount = useTasks({ status: "done", limit: 1 }).total ?? 0;
+  const allCount = useTasks({ limit: 1 }).total ?? 0;
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
@@ -62,6 +75,11 @@ export default function TasksPage() {
   const opportunities = useOpportunities();
   const opportunityMap = useOpportunityMap().map;
   const customerMap = useCustomerMap().map;
+
+  // Any tab change invalidates the current page offset.
+  useEffect(() => {
+    setOffset(0);
+  }, [tab]);
 
   const updateStatus = useMutation({
     mutationFn: ({ task, status }: { task: Task; status: TaskStatus }) =>
@@ -90,15 +108,12 @@ export default function TasksPage() {
     },
   });
 
-  const allTasks = tasks.data ?? [];
+  const visibleTasks = tasks.data ?? [];
   const counts = {
-    open: allTasks.filter((task) => task.status === "open").length,
-    done: allTasks.filter((task) => task.status === "done").length,
-    all: allTasks.length,
+    open: openCount,
+    done: doneCount,
+    all: allCount,
   };
-  const visibleTasks = allTasks.filter(
-    (task) => tab === "all" || task.status === tab,
-  );
 
   return (
     <div className="space-y-6">
@@ -255,6 +270,14 @@ export default function TasksPage() {
           })}
         </div>
       )}
+
+      <Pager
+        total={tasks.total ?? 0}
+        limit={PAGE_SIZE}
+        offset={offset}
+        onChange={setOffset}
+        label="条任务"
+      />
 
       <TaskForm
         open={createOpen}

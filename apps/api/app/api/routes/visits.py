@@ -23,6 +23,7 @@ from app.services.access import (
     get_scoped_visit,
 )
 from app.services.audit import write_audit
+from app.services.pagination import paginate
 
 router = APIRouter(prefix="/visits", tags=["visits"])
 visit_read = require_permission(PermissionKey.VISIT_READ)
@@ -31,6 +32,7 @@ visit_write = require_permission(PermissionKey.VISIT_WRITE, csrf=True)
 
 @router.get("", response_model=list[VisitOut])
 async def list_visits(
+    response: Response,
     customer_id: uuid.UUID | None = Query(None),
     opportunity_id: uuid.UUID | None = Query(None),
     purpose: VisitPurpose | None = Query(None),
@@ -45,8 +47,6 @@ async def list_visits(
         select(Visit)
         .where(Visit.deleted_at.is_(None))
         .order_by(Visit.visit_at.desc(), Visit.id)
-        .limit(limit)
-        .offset(offset)
     )
     predicate = build_scope_filter(
         owner_column=Visit.owner_user_id,
@@ -65,7 +65,9 @@ async def list_visits(
         stmt = stmt.where(Visit.method == method.value)
     if status is not None:
         stmt = stmt.where(Visit.status == status.value)
-    return list((await db.execute(stmt)).scalars().all())
+    return await paginate(
+        db, stmt, limit=limit, offset=offset, response=response
+    )
 
 
 @router.post("", response_model=VisitOut, status_code=201)

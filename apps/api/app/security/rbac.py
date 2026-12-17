@@ -16,6 +16,7 @@ class PermissionKey(StrEnum):
     TASK_WRITE = "task:write"
     TASK_ASSIGN = "task:assign"
     DASHBOARD_READ = "dashboard:read"
+    METRIC_TARGET_WRITE = "metric_target:write"
     USER_MANAGE = "user:manage"
     TEAM_MANAGE = "team:manage"
     AUDIT_READ = "audit:read"
@@ -41,6 +42,7 @@ PERMISSION_DESCRIPTIONS: dict[PermissionKey, str] = {
     PermissionKey.TASK_WRITE: "更新任务",
     PermissionKey.TASK_ASSIGN: "分配任务",
     PermissionKey.DASHBOARD_READ: "查看看板",
+    PermissionKey.METRIC_TARGET_WRITE: "维护指标目标",
     PermissionKey.USER_MANAGE: "管理用户",
     PermissionKey.TEAM_MANAGE: "管理团队",
     PermissionKey.AUDIT_READ: "查看审计日志",
@@ -64,6 +66,7 @@ ROLE_PERMISSIONS: dict[str, dict[PermissionKey, ScopeType]] = {
     "sales_manager": {
         **{key: ScopeType.TEAM_AND_CHILDREN for key in BUSINESS_KEYS},
         PermissionKey.TASK_ASSIGN: ScopeType.TEAM_AND_CHILDREN,
+        PermissionKey.METRIC_TARGET_WRITE: ScopeType.TEAM_AND_CHILDREN,
     },
     "hr_ops": {PermissionKey.DASHBOARD_READ: ScopeType.ALL},
     "admin": {key: ScopeType.ALL for key in PermissionKey},

@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Trash2, UserPlus } from "lucide-react";
@@ -17,15 +17,19 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui";
+import { Pager } from "@/components/data-cell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCustomers, useUserMap } from "@/lib/hooks";
+
+const PAGE_SIZE = 20;
 
 export default function CustomersPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [offset, setOffset] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deferredSearch = useDeferredValue(search);
@@ -47,10 +51,17 @@ export default function CustomersPage() {
   const customers = useCustomers({
     q: deferredSearch || undefined,
     status: status || undefined,
+    limit: PAGE_SIZE,
+    offset,
   });
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
+
+  // Any filter change invalidates the current page offset.
+  useEffect(() => {
+    setOffset(0);
+  }, [deferredSearch, status]);
 
   return (
     <div className="space-y-6">
@@ -186,6 +197,14 @@ export default function CustomersPage() {
           </div>
         </Card>
       )}
+
+      <Pager
+        total={customers.total ?? 0}
+        limit={PAGE_SIZE}
+        offset={offset}
+        onChange={setOffset}
+        label="家客户"
+      />
 
       <CustomerForm open={formOpen} onClose={() => setFormOpen(false)} />
     </div>

@@ -24,6 +24,7 @@ from app.security.scope import build_scope_filter
 from app.services.access import get_scoped_customer, get_scoped_opportunity
 from app.services.audit import write_audit
 from app.services.opportunity_write import OpportunityWriteService
+from app.services.pagination import paginate
 
 router = APIRouter(prefix="/opportunities", tags=["opportunities"])
 opportunity_read = require_permission(PermissionKey.OPPORTUNITY_READ)
@@ -32,6 +33,7 @@ opportunity_write = require_permission(PermissionKey.OPPORTUNITY_WRITE, csrf=Tru
 
 @router.get("", response_model=list[OpportunityOut])
 async def list_opportunities(
+    response: Response,
     customer_id: uuid.UUID | None = Query(None),
     stage_code: StageCode | None = Query(None),
     status: OpportunityStatus | None = Query(None),
@@ -45,8 +47,6 @@ async def list_opportunities(
         select(Opportunity)
         .where(Opportunity.deleted_at.is_(None))
         .order_by(Opportunity.created_at.desc(), Opportunity.id)
-        .limit(limit)
-        .offset(offset)
     )
     predicate = build_scope_filter(
         owner_column=Opportunity.owner_user_id,
@@ -63,7 +63,9 @@ async def list_opportunities(
         stmt = stmt.where(Opportunity.status == status.value)
     if q:
         stmt = stmt.where(Opportunity.name.ilike(f"%{q}%"))
-    return list((await db.execute(stmt)).scalars().all())
+    return await paginate(
+        db, stmt, limit=limit, offset=offset, response=response
+    )
 
 
 @router.post("", response_model=OpportunityOut, status_code=201)

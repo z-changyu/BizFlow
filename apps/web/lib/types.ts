@@ -380,7 +380,7 @@ export interface StageDwell {
 export interface TaskMetrics {
   open_count: number;
   overdue_count: number;
-  overdue_rate: number;
+  overdue_rate: number | null;
   completed_in_range: number;
 }
 
@@ -398,6 +398,8 @@ export interface DashboardMetrics {
   days: number;
   start_date: string;
   end_date: string;
+  /** Instant the snapshot was computed at; pin it via the `as_of` query param. */
+  as_of: string;
   currency: string;
   amount_total: string | null;
   amount_known_count: number;
@@ -416,8 +418,8 @@ export interface HrTeamMetric {
   visit_count: number;
   opportunity_count: number;
   stage_distribution: Record<string, number>;
-  task_completion_rate: number;
-  overdue_rate: number;
+  task_completion_rate: number | null;
+  overdue_rate: number | null;
 }
 
 export interface HrDashboard {
@@ -432,16 +434,16 @@ export interface VisitEffectivenessSummary {
   completed_visits: number;
   covered_customers: number;
   assigned_customers: number;
-  coverage_rate: number;
+  coverage_rate: number | null;
   linked_visits: number;
-  opportunity_coverage_rate: number;
+  opportunity_coverage_rate: number | null;
   repeat_groups: number;
   progressed_groups: number;
-  push_rate: number;
+  push_rate: number | null;
   no_progress_groups: number;
   effective_visits: number;
-  effective_visit_rate: number;
-  avg_days_between_visits: number;
+  effective_visit_rate: number | null;
+  avg_days_between_visits: number | null;
   won_opportunities: number;
 }
 
@@ -452,10 +454,10 @@ export interface VisitPersonMetric {
   visits: number;
   covered_customers: number;
   assigned_customers: number;
-  coverage_rate: number;
+  coverage_rate: number | null;
   repeat_groups: number;
   progressed_groups: number;
-  push_rate: number;
+  push_rate: number | null;
   no_progress_groups: number;
 }
 
@@ -465,10 +467,10 @@ export interface VisitTeamMetric {
   visits: number;
   covered_customers: number;
   assigned_customers: number;
-  coverage_rate: number;
+  coverage_rate: number | null;
   repeat_groups: number;
   progressed_groups: number;
-  push_rate: number;
+  push_rate: number | null;
   no_progress_groups: number;
 }
 
@@ -480,7 +482,7 @@ export interface VisitSegmentMetric {
   covered_customers: number;
   repeat_groups: number;
   progressed_groups: number;
-  push_rate: number;
+  push_rate: number | null;
 }
 
 export interface VisitRepeatGroup {
@@ -503,6 +505,25 @@ export interface VisitRepeatGroup {
   progress_at: string | null;
   progress_evidence: string | null;
   no_progress_days: number;
+  action: string;
+  action_label: string;
+}
+
+export interface VisitActionSummary {
+  action: string;
+  label: string;
+  description: string;
+  group_count: number;
+  customer_count: number;
+  max_no_progress_days: number;
+}
+
+export interface VisitRepeatGroupPage {
+  items: VisitRepeatGroup[];
+  total: number;
+  limit: number;
+  offset: number;
+  action_summary: VisitActionSummary[];
 }
 
 export interface VisitDataQuality {
@@ -525,6 +546,7 @@ export interface VisitEffectiveness {
   teams: VisitTeamMetric[];
   segments: VisitSegmentMetric[];
   repeat_groups: VisitRepeatGroup[];
+  action_summary: VisitActionSummary[];
   data_quality: VisitDataQuality;
   suppressed_team_count: number;
 }
@@ -538,4 +560,105 @@ export interface Baseline {
   notes: string | null;
   collected_at: string;
   created_by: string | null;
+}
+
+export interface GoalPeriod {
+  start_date: string;
+  end_date: string;
+  days: number;
+  elapsed_days: number;
+  time_progress: number;
+  prior_start_date: string;
+  prior_end_date: string;
+}
+
+export interface GoalScope {
+  team_id: string | null;
+  team_name: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
+}
+
+export interface GoalMetric {
+  metric_key: string;
+  label: string;
+  unit: string;
+  current_value: string | null;
+  target_value: string | null;
+  target_scope: string | null;
+  achievement_rate: number | null;
+  time_progress: number;
+  status: "good" | "slow" | "neutral";
+  status_text: string;
+  prior_value: string | null;
+  yoy_rate: number | null;
+  known_count: number;
+  unknown_count: number;
+  incomplete: boolean;
+  formula: string;
+  source: string;
+}
+
+export interface GoalDashboard {
+  definition_version: string;
+  generated_at: string;
+  currency: string;
+  scope: GoalScope;
+  period: GoalPeriod;
+  metrics: GoalMetric[];
+}
+
+export interface MetricTarget {
+  id: string;
+  metric_key: string;
+  scope_type: "global" | "team" | "owner";
+  team_id: string | null;
+  owner_user_id: string | null;
+  period_start: string;
+  period_end: string;
+  target_value: string;
+  unit: string;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GoalTargetMetricOption {
+  key: string;
+  label: string;
+  unit: string;
+  formula: string;
+  source: string;
+}
+
+export interface GoalTargetScopeOption {
+  id: string;
+  name: string;
+  team_id: string | null;
+}
+
+export interface GoalTargetOptions {
+  metrics: GoalTargetMetricOption[];
+  teams: GoalTargetScopeOption[];
+  owners: GoalTargetScopeOption[];
+}
+
+export interface MetricDefinition {
+  key: string;
+  module: string;
+  label: string;
+  formula: string;
+  source: string;
+  exclusions: string | null;
+}
+
+export interface DashboardDefinitions {
+  definition_version: string;
+  generated_at: string;
+  currency: string;
+  amount_unit: string;
+  versions: Record<string, string>;
+  notes: string[];
+  items: MetricDefinition[];
 }

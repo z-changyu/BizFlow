@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Paperclip, Search, Trash2 } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui";
+import { Pager } from "@/components/data-cell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { VISIT_STATUS_LABELS } from "@/lib/constants";
@@ -23,10 +24,13 @@ import { formatDateTime } from "@/lib/format";
 import { useContacts, useCustomers, useUserMap, useVisits } from "@/lib/hooks";
 import type { Visit } from "@/lib/types";
 
+const PAGE_SIZE = 20;
+
 export default function VisitsPage() {
   const { user } = useAuth();
   const [customerId, setCustomerId] = useState("");
   const [status, setStatus] = useState("");
+  const [offset, setOffset] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -34,12 +38,19 @@ export default function VisitsPage() {
   const visits = useVisits({
     customer_id: customerId || undefined,
     status: status || undefined,
+    limit: PAGE_SIZE,
+    offset,
   });
   const customers = useCustomers();
   const contacts = useContacts();
   const canSeeUsers =
     user?.role_code === "sales_manager" || user?.role_code === "admin";
   const userMap = useUserMap(canSeeUsers);
+
+  // Any filter change invalidates the current page offset.
+  useEffect(() => {
+    setOffset(0);
+  }, [customerId, status]);
 
   const remove = useMutation({
     mutationFn: (visit: Visit) =>
@@ -199,6 +210,14 @@ export default function VisitsPage() {
           })}
         </div>
       )}
+
+      <Pager
+        total={visits.total ?? 0}
+        limit={PAGE_SIZE}
+        offset={offset}
+        onChange={setOffset}
+        label="条拜访"
+      />
 
       <VisitForm open={formOpen} onClose={() => setFormOpen(false)} />
     </div>

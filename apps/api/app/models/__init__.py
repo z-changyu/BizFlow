@@ -12,7 +12,7 @@ from app.models.identity import (
     User,
     UserSession,
 )
-from app.models.metrics import MetricBaseline
+from app.models.metrics import MetricBaseline, MetricTarget
 from app.models.opportunity import (
     FollowupTask,
     Opportunity,
@@ -35,6 +35,7 @@ __all__ = [
     "FollowupTask",
     "IdempotencyRecord",
     "MetricBaseline",
+    "MetricTarget",
     "Notification",
     "Opportunity",
     "OpportunityFieldProvenance",

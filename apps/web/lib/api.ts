@@ -20,7 +20,13 @@ export class ApiError extends Error {
 
 type ApiOptions = RequestInit & { skipCsrf?: boolean };
 
-export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
+/** Header the list endpoints use to expose the unpaginated total. */
+export const TOTAL_COUNT_HEADER = "X-Total-Count";
+
+async function request(
+  path: string,
+  options: ApiOptions = {},
+): Promise<{ data: unknown; response: Response }> {
   const { skipCsrf, ...init } = options;
   const headers = new Headers(init.headers);
   const method = (init.method ?? "GET").toUpperCase();
@@ -73,5 +79,27 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
     );
   }
 
+  return { data, response };
+}
+
+export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  const { data } = await request(path, options);
   return data as T;
+}
+
+/**
+ * List endpoints keep returning a plain array; the unpaginated total travels in
+ * the `X-Total-Count` header. `total` is null when the endpoint does not send it.
+ */
+export async function apiFetchWithTotal<T>(
+  path: string,
+  options: ApiOptions = {},
+): Promise<{ items: T; total: number | null }> {
+  const { data, response } = await request(path, options);
+  const raw = response.headers.get(TOTAL_COUNT_HEADER);
+  const total = raw === null || raw === "" ? null : Number(raw);
+  return {
+    items: data as T,
+    total: total !== null && Number.isFinite(total) ? total : null,
+  };
 }

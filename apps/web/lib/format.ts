@@ -37,6 +37,58 @@ function compactAmount(value: string | null): string {
   return amount.toLocaleString("zh-CN");
 }
 
+/**
+ * Missing values stay missing: null renders as an em dash instead of 0, so a
+ * real zero and an unknown value never look the same.
+ */
+export function formatMoney(
+  value: string | null | undefined,
+  currency?: string,
+): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const prefix = currency ? `${currency} ` : "";
+  return `${prefix}${compactAmount(value)}`;
+}
+
+/** Rate already expressed as a 0–1 ratio. */
+export function formatRate(
+  value: number | null | undefined,
+  digits = 1,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return `${(value * 100).toFixed(digits)}%`;
+}
+
+/** Value already expressed as a 0–100 percentage. */
+export function formatPercent(
+  value: number | null | undefined,
+  digits = 1,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return `${value.toFixed(digits)}%`;
+}
+
+export function formatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return value.toLocaleString("zh-CN");
+}
+
+export function formatDays(
+  value: number | null | undefined,
+  digits = 1,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return `${value.toFixed(digits)} 天`;
+}
+
 export function formatAmount(opportunity: Opportunity): string {
   if (opportunity.amount_mode === "unknown") {
     return "金额待确认";
