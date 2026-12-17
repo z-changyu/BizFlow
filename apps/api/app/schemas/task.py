@@ -22,6 +22,8 @@ def _require_timezone(value: datetime) -> datetime:
 
 
 class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
     assignee_id: uuid.UUID | None = None
     opportunity_id: uuid.UUID | None = None
@@ -41,6 +43,8 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, min_length=1, max_length=200)
     due_at: datetime | None = None
     status: TaskStatus | None = None

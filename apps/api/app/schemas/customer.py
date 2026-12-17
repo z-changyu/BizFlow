@@ -15,6 +15,8 @@ def _strip_name(value: str) -> str:
 
 
 class CustomerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=200)
     industry: str | None = Field(default=None, max_length=80)
     region: str | None = Field(default=None, max_length=80)
@@ -26,6 +28,8 @@ class CustomerCreate(BaseModel):
 
 
 class CustomerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     base_version: int = Field(ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     industry: str | None = Field(default=None, max_length=80)

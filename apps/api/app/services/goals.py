@@ -27,7 +27,7 @@ from app.schemas.dashboard import (
 )
 from app.security.principal import Principal
 from app.security.scope import build_scope_filter
-from app.services.dashboard import AMOUNT_EXPR
+from app.services.dashboard import AMOUNT_EXPR, money
 
 DEFINITION_VERSION = "goals-v1"
 
@@ -237,7 +237,7 @@ async def _won_amount(
     unknown = row_count - known
     if known == 0 or row.amount_total is None:
         return None, known, unknown
-    return Decimal(row.amount_total), known, unknown
+    return money(row.amount_total), known, unknown
 
 
 async def _metric_value(

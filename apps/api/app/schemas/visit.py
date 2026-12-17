@@ -15,6 +15,8 @@ def _require_timezone(value: datetime) -> datetime:
 
 
 class VisitCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     customer_id: uuid.UUID
     primary_contact_id: uuid.UUID | None = None
     opportunity_id: uuid.UUID | None = None
@@ -31,6 +33,8 @@ class VisitCreate(BaseModel):
 
 
 class VisitUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     primary_contact_id: uuid.UUID | None = None
     opportunity_id: uuid.UUID | None = None
     purpose: VisitPurpose | None = None

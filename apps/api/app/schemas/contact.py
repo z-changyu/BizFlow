@@ -20,6 +20,8 @@ def _strip_name(value: str) -> str:
 
 
 class ContactCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     customer_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
     title: str | None = Field(default=None, max_length=120)
@@ -34,6 +36,8 @@ class ContactCreate(BaseModel):
 
 
 class ContactUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, min_length=1, max_length=120)
     title: str | None = Field(default=None, max_length=120)
     email: EmailStr | None = None

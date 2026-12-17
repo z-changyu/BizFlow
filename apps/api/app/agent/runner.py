@@ -7,8 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import build_graph
 from app.agent.runs import mark_run_failed
+from app.core.config import settings
 from app.llm.base import LLMProvider, LLMUsage
+from app.llm.fake import FakeProvider
 from app.llm.pricing import aggregate_usage, estimate_cost
+from app.llm.replay import ReplayProvider
 from app.models import AgentEvent, AgentRun
 
 
@@ -31,6 +34,28 @@ async def _record_llm_trace(
         await db.refresh(run)
 
 
+def _sync_provider_identity(run: AgentRun, provider: LLMProvider) -> None:
+    """Record the provider that actually executes this run.
+
+    ``create_agent_run`` writes the provider from the API process, but the
+    worker builds its own provider and may run in a different APP_MODE. Without
+    this the audit trail can claim a live model while a replay provider ran.
+    """
+    if isinstance(provider, ReplayProvider):
+        run.provider = "replay"
+        run.model = run.model or "fixture"
+        return
+    if isinstance(provider, FakeProvider):
+        run.provider = "fake"
+        return
+    if settings.is_fixture_mode:
+        run.provider = "fixture"
+        run.model = "fixture"
+        return
+    run.provider = settings.llm_provider
+    run.model = settings.llm_model or run.model
+
+
 async def execute_agent_run(
     db: AsyncSession, run_id: uuid.UUID, provider: LLMProvider
 ) -> AgentRun | None:
@@ -41,6 +66,7 @@ async def execute_agent_run(
         return run
 
     run.status = "running"
+    _sync_provider_identity(run, provider)
     await db.commit()
 
     usage_start = len(getattr(provider, "usage", []))

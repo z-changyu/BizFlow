@@ -19,6 +19,8 @@ def _strip_name(value: str) -> str:
 
 
 class OpportunityCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     customer_id: uuid.UUID
     name: str = Field(min_length=1, max_length=200)
 
@@ -29,6 +31,8 @@ class OpportunityCreate(BaseModel):
 
 
 class OpportunityUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     base_version: int = Field(ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     status: OpportunityStatus | None = None

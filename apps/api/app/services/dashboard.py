@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,15 +30,30 @@ from app.security.principal import Principal
 from app.security.rbac import ScopeType
 from app.security.scope import build_scope_filter
 
-AMOUNT_EXPR = case(
-    (Opportunity.amount_mode == "single", Opportunity.amount_value),
-    (
-        Opportunity.amount_mode == "range",
-        (Opportunity.amount_min_value + Opportunity.amount_max_value) / 2,
+# Range amounts use the midpoint, and dividing by 2 makes PostgreSQL widen the
+# scale to 18 decimals. Round in SQL so every aggregate built on this
+# expression carries a money-precision value.
+AMOUNT_EXPR = func.round(
+    case(
+        (Opportunity.amount_mode == "single", Opportunity.amount_value),
+        (
+            Opportunity.amount_mode == "range",
+            (Opportunity.amount_min_value + Opportunity.amount_max_value) / 2,
+        ),
+        else_=None,
     ),
-    else_=None,
+    2,
 )
 SUPPRESS_MIN_EVENTS = 3
+
+AMOUNT_QUANT = Decimal("0.01")
+
+
+def money(value: Decimal | None) -> Decimal | None:
+    """Normalise an aggregate to 2 decimals; None stays None."""
+    if value is None:
+        return None
+    return Decimal(value).quantize(AMOUNT_QUANT, rounding=ROUND_HALF_UP)
 
 
 def _scoped(stmt, *, owner_column, team_column, principal: Principal):
@@ -159,7 +174,7 @@ async def business_metrics(
         StageMetric(
             stage_code=row.stage_code,
             count=int(row.stage_count),
-            amount_total=row.amount_total,
+            amount_total=money(row.amount_total),
             amount_known_count=int(row.amount_known),
             amount_unknown_count=int(row.stage_count) - int(row.amount_known),
         )
@@ -167,9 +182,11 @@ async def business_metrics(
     ]
     total_count = sum(item.count for item in stage_distribution)
     total_known = sum(item.amount_known_count for item in stage_distribution)
-    total_amount = sum(
-        (item.amount_total or Decimal("0") for item in stage_distribution),
-        Decimal("0"),
+    total_amount = money(
+        sum(
+            (item.amount_total or Decimal("0") for item in stage_distribution),
+            Decimal("0"),
+        )
     )
 
     task_stmt = _narrow(
@@ -418,7 +435,7 @@ async def _team_metrics(
                 member_count=member_by_team.get(team.id, 0),
                 visit_count=visit_by_team.get(team.id, 0),
                 opportunity_count=opportunity_count,
-                amount_total=amount_total,
+                amount_total=money(amount_total),
                 overdue_task_count=overdue_by_team.get(team.id, 0),
             )
         )
