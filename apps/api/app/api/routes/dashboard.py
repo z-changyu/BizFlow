@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import (
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
 from app.db.session import get_session
 from app.models import (
     Customer,
@@ -53,6 +57,12 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 dashboard_read = require_permission(PermissionKey.DASHBOARD_READ)
 dashboard_write = require_permission(PermissionKey.DASHBOARD_READ, csrf=True)
 metrics_read = require_permission(PermissionKey.OPPORTUNITY_READ)
+# Visit effectiveness and metric definitions are team aggregates. Business
+# roles reach them with opportunity:read; HR reaches them with dashboard:read
+# and the service layer hides people and customer detail for hr_ops.
+effectiveness_read = require_any_permission(
+    PermissionKey.OPPORTUNITY_READ, PermissionKey.DASHBOARD_READ
+)
 task_write = require_permission(PermissionKey.TASK_WRITE, csrf=True)
 target_write = require_permission(PermissionKey.METRIC_TARGET_WRITE, csrf=True)
 target_read = require_permission(PermissionKey.METRIC_TARGET_WRITE)
@@ -163,7 +173,7 @@ async def visit_effectiveness_metrics(
     team_id: uuid.UUID | None = Query(None),
     owner_id: uuid.UUID | None = Query(None),
     industry: str | None = Query(None, max_length=80),
-    principal: Principal = Depends(metrics_read),
+    principal: Principal = Depends(effectiveness_read),
     db: AsyncSession = Depends(get_session),
 ) -> VisitEffectiveness:
     return await visit_effectiveness(
@@ -187,7 +197,7 @@ async def visit_effectiveness_group_page(
     q: str | None = Query(None, max_length=120),
     limit: int = Query(15, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    principal: Principal = Depends(metrics_read),
+    principal: Principal = Depends(effectiveness_read),
     db: AsyncSession = Depends(get_session),
 ) -> VisitRepeatGroupPage:
     return await visit_effectiveness_groups(
@@ -411,7 +421,7 @@ async def create_baseline(
 
 @router.get("/definitions", response_model=DashboardDefinitions)
 async def definitions(
-    principal: Principal = Depends(metrics_read),
+    principal: Principal = Depends(effectiveness_read),
 ) -> DashboardDefinitions:
     return dashboard_definitions()
 

@@ -77,3 +77,28 @@ def require_permission(permission: PermissionKey | str, *, csrf: bool = False):
         return Principal(user=current, scope_type=row.scope_type)
 
     return dependency
+
+
+def require_any_permission(
+    *permissions: PermissionKey | str, csrf: bool = False
+):
+    """Allow the caller when any one of the permissions is granted.
+
+    Used by read-only aggregate views that business roles reach through their
+    business permission while HR reaches through ``dashboard:read``. The
+    returned principal carries the scope of the permission that matched, so
+    downstream scope filtering still applies.
+    """
+    keys = [str(item) for item in permissions]
+
+    async def dependency(
+        current: CurrentUser = Depends(require_csrf if csrf else get_current_user),
+        db: AsyncSession = Depends(get_session),
+    ) -> Principal:
+        for key in keys:
+            row = await db.get(RolePermission, (current.role_id, key))
+            if row is not None:
+                return Principal(user=current, scope_type=row.scope_type)
+        raise HTTPException(status_code=403, detail="没有执行该操作的权限")
+
+    return dependency

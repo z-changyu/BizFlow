@@ -347,3 +347,110 @@ async def test_followup_tasks_do_not_duplicate_legacy_key(
     assert response.status_code == 200
     assert response.json()["created"] == 0
     assert response.json()["skipped"] == 1
+
+
+async def test_visit_effectiveness_api_allows_hr_aggregates(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    """HR reaches the aggregate view through dashboard:read, without detail."""
+    await _seed_visits(db_session, org)
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="effect-api-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    headers = auth_headers(await login(client, hr.email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness?days=90", headers=headers
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["people"] == []
+    assert body["repeat_groups"] == []
+    assert body["segments"] == []
+    assert body["teams"]
+    assert body["summary"]["completed_visits"] > 0
+
+
+async def test_visit_effectiveness_groups_api_allows_hr(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await _seed_visits(db_session, org)
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="effect-groups-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    headers = auth_headers(await login(client, hr.email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness/groups?days=90", headers=headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+async def test_definitions_api_allows_hr(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="defs-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    headers = auth_headers(await login(client, hr.email))
+
+    response = await client.get("/api/dashboard/definitions", headers=headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["items"]
+    assert body["definition_version"]
+
+
+async def test_visit_effectiveness_export_still_blocks_hr(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    """The CSV export names customers, so it stays business-only."""
+    await _seed_visits(db_session, org)
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="export-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    headers = auth_headers(await login(client, hr.email))
+
+    response = await client.get(
+        "/api/dashboard/visit-effectiveness/export?days=90", headers=headers
+    )
+
+    assert response.status_code == 403
+
+
+async def test_business_metrics_still_block_hr(
+    client: AsyncClient, db_session: AsyncSession, org: dict[str, Team]
+) -> None:
+    """Amount-bearing business metrics must stay out of HR reach."""
+    await seed_role(db_session, "hr_ops")
+    hr = await create_user(
+        db_session,
+        email="metrics-hr@test.dev",
+        role_code="hr_ops",
+        team_id=org["root"].id,
+    )
+    headers = auth_headers(await login(client, hr.email))
+
+    response = await client.get("/api/dashboard/metrics?days=90", headers=headers)
+
+    assert response.status_code == 403
