@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     llm_output_price_per_million: Decimal | None = None
     llm_cost_currency: str = "CNY"
     agent_max_context_chars: int = 30000
+    agent_max_tool_rounds: int = 3
+    agent_max_tool_calls_per_round: int = 4
     review_idempotency_ttl_seconds: int = 604800
 
     arq_parse_queue: str = "parse"

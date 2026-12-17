@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.context import load_context, load_principal
 from app.agent.diff import build_diff
-from app.agent.prompts import build_messages
+from app.agent.prompts import build_messages, build_tool_messages
 from app.agent.schemas import DiffResult, ExtractionResult
+from app.agent.tools import execute_tool, tool_specs
 from app.agent.versions import PROMPT_VERSION, SCHEMA_VERSION, WORKFLOW_VERSION
 from app.core.config import settings
-from app.llm.base import LLMOutputError, LLMProvider
+from app.llm.base import LLMOutputError, LLMProvider, ToolTurn
 from app.models import (
     AgentEvent,
     AgentRun,
@@ -40,6 +41,7 @@ class AgentState(TypedDict, total=False):
     opportunity_candidates: list[dict[str, Any]]
     target_opportunity_id: str | None
     diff: dict[str, Any]
+    tool_results: list[dict[str, Any]]
 
 
 async def _emit(
@@ -73,6 +75,80 @@ def _opportunity_candidate(opportunity: Opportunity) -> dict[str, Any]:
 
 
 def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
+    tool_calling_enabled = bool(
+        settings.llm_supports_tool_calling
+        and getattr(provider, "supports_tool_calling", False)
+    )
+
+    async def plan_tool_calls_node(state: AgentState) -> dict[str, Any]:
+        principal = state["principal"]
+        context = state["context"]
+        tool_results: list[dict[str, Any]] = []
+        seq = int(state.get("event_seq", 0))
+        specs = tool_specs()
+
+        for _ in range(max(0, settings.agent_max_tool_rounds)):
+            messages = build_tool_messages(context, tool_results)
+            try:
+                turn: ToolTurn = await provider.generate_with_tools(
+                    messages, specs, model=run.model
+                )
+            except Exception as exc:  # noqa: BLE001 - 工具轮失败不阻断主流程
+                seq = await _emit(
+                    db,
+                    run,
+                    state,
+                    "agent.tool.failed",
+                    {"node": "plan_tool_calls", "error": str(exc)[:500]},
+                )
+                state["event_seq"] = seq
+                break
+
+            if not turn.tool_calls:
+                break
+
+            for call in turn.tool_calls[: settings.agent_max_tool_calls_per_round]:
+                result = await execute_tool(
+                    db, principal, call.name, call.arguments
+                )
+                tool_results.append(
+                    {
+                        "tool": call.name,
+                        "arguments": call.arguments,
+                        "result": result,
+                    }
+                )
+                seq = await _emit(
+                    db,
+                    run,
+                    state,
+                    "agent.tool.called",
+                    {
+                        "node": "plan_tool_calls",
+                        "tool": call.name,
+                        "arguments": call.arguments,
+                        "ok": "error" not in result,
+                    },
+                )
+                state["event_seq"] = seq
+
+        # Build a new snapshot instead of mutating the dict already bound to
+        # run.input_snapshot, otherwise SQLAlchemy sees no net change.
+        enriched = {**context, "tool_results": tool_results}
+        run.input_snapshot = enriched
+        seq = await _emit(
+            db,
+            run,
+            state,
+            "agent.node.completed",
+            {"node": "plan_tool_calls", "tool_calls": len(tool_results)},
+        )
+        return {
+            "context": enriched,
+            "tool_results": tool_results,
+            "event_seq": seq,
+        }
+
     async def load_context_node(state: AgentState) -> dict[str, Any]:
         principal = await load_principal(db, run)
         context = await load_context(db, run, principal)
@@ -353,6 +429,8 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
 
     graph = StateGraph(AgentState)
     graph.add_node("load_visit_context", load_context_node)
+    if tool_calling_enabled:
+        graph.add_node("plan_tool_calls", plan_tool_calls_node)
     graph.add_node("extract_visit_fields", extract_fields_node)
     graph.add_node("resolve_customer", resolve_customer_node)
     graph.add_node("resolve_opportunity", resolve_opportunity_node)
@@ -360,7 +438,11 @@ def build_graph(db: AsyncSession, provider: LLMProvider, run: AgentRun):
     graph.add_node("persist_suggestion", persist_suggestion_node)
 
     graph.add_edge(START, "load_visit_context")
-    graph.add_edge("load_visit_context", "extract_visit_fields")
+    if tool_calling_enabled:
+        graph.add_edge("load_visit_context", "plan_tool_calls")
+        graph.add_edge("plan_tool_calls", "extract_visit_fields")
+    else:
+        graph.add_edge("load_visit_context", "extract_visit_fields")
     graph.add_edge("extract_visit_fields", "resolve_customer")
     graph.add_edge("resolve_customer", "resolve_opportunity")
     graph.add_edge("resolve_opportunity", "validate_fields")

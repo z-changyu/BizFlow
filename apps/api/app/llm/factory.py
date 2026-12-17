@@ -31,4 +31,5 @@ def build_provider() -> LLMProvider:
         timeout=settings.llm_timeout_seconds,
         supports_json_schema=settings.llm_supports_json_schema,
         supports_json_object=settings.llm_supports_json_object,
+        supports_tool_calling=settings.llm_supports_tool_calling,
     )

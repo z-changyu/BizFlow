@@ -31,6 +31,33 @@ class LLMUsage:
         }
 
 
+@dataclass
+class ToolCall:
+    """One tool invocation requested by the model."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "arguments": self.arguments}
+
+
+@dataclass
+class ToolTurn:
+    """Result of one tool-calling round: either tool calls or final content."""
+
+    tool_calls: list[ToolCall]
+    content: str | None = None
+    message: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tool_calls": [call.to_dict() for call in self.tool_calls],
+            "content": self.content,
+        }
+
+
 class LLMError(Exception):
     code = "llm_error"
 
@@ -64,6 +91,7 @@ class LLMOutputError(LLMError):
 class LLMProvider(Protocol):
     usage: list[LLMUsage]
     call_log: list[dict[str, Any]]
+    supports_tool_calling: bool
 
     async def generate_structured(
         self,
@@ -75,3 +103,10 @@ class LLMProvider(Protocol):
     async def generate_text(
         self, messages: list[dict[str, str]], model: str | None = None
     ) -> str: ...
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str | None = None,
+    ) -> ToolTurn: ...

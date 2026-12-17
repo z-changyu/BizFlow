@@ -14,6 +14,8 @@ from app.llm.base import (
     LLMOutputError,
     LLMRequestError,
     LLMUsage,
+    ToolCall,
+    ToolTurn,
 )
 
 
@@ -51,6 +53,7 @@ class OpenAICompatibleProvider:
         timeout: int = 120,
         supports_json_schema: bool = False,
         supports_json_object: bool = True,
+        supports_tool_calling: bool = False,
         client: httpx.AsyncClient | None = None,
     ):
         if not base_url.strip():
@@ -65,6 +68,7 @@ class OpenAICompatibleProvider:
         self.timeout = timeout
         self.supports_json_schema = supports_json_schema
         self.supports_json_object = supports_json_object
+        self.supports_tool_calling = supports_tool_calling
         self._client = client
         self.usage: list[LLMUsage] = []
         self.call_log: list[dict[str, Any]] = []
@@ -218,3 +222,80 @@ class OpenAICompatibleProvider:
         )
         self._record_usage(data)
         return self._extract_content(data)
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str | None = None,
+    ) -> ToolTurn:
+        if not self.supports_tool_calling:
+            raise LLMConfigError("当前 Provider 未启用 Tool Calling")
+        if not tools:
+            raise LLMConfigError("Tool Calling 至少需要一个工具定义")
+
+        payload: dict[str, Any] = {
+            "model": model or self.model,
+            "messages": messages,
+            "temperature": 0,
+            "tools": tools,
+            "tool_choice": "auto",
+        }
+        data = await self._post(payload)
+        self._record_usage(data)
+
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise LLMOutputError("LLM 响应缺少 choices")
+        raw_message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        if not isinstance(raw_message, dict):
+            raise LLMOutputError("LLM 响应缺少 message")
+
+        calls: list[ToolCall] = []
+        raw_calls = raw_message.get("tool_calls")
+        if isinstance(raw_calls, list):
+            for index, item in enumerate(raw_calls):
+                if not isinstance(item, dict):
+                    continue
+                function = item.get("function")
+                if not isinstance(function, dict):
+                    continue
+                name = function.get("name")
+                if not isinstance(name, str) or not name:
+                    continue
+                raw_arguments = function.get("arguments")
+                if isinstance(raw_arguments, str):
+                    try:
+                        arguments = json.loads(raw_arguments or "{}")
+                    except json.JSONDecodeError:
+                        arguments = {}
+                elif isinstance(raw_arguments, dict):
+                    arguments = raw_arguments
+                else:
+                    arguments = {}
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                calls.append(
+                    ToolCall(
+                        id=str(item.get("id") or f"call_{index}"),
+                        name=name,
+                        arguments=arguments,
+                    )
+                )
+
+        content = _content_to_text(raw_message.get("content")) or None
+        message: dict[str, Any] = {"role": "assistant", "content": content}
+        if isinstance(raw_calls, list) and raw_calls:
+            message["tool_calls"] = raw_calls
+
+        self.call_log.append(
+            {
+                "messages": messages,
+                "tools": [item.get("function", {}).get("name") for item in tools],
+                "model": payload["model"],
+                "tool_calls": [call.to_dict() for call in calls],
+                "content": content,
+                "usage": self.usage[-1].to_dict() if self.usage else None,
+            }
+        )
+        return ToolTurn(tool_calls=calls, content=content, message=message)

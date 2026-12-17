@@ -27,6 +27,38 @@ SYSTEM_PROMPT = """你是 BizFlow AI 的商务拜访分析助手。
 8. 只返回 JSON 对象，不要输出 Markdown 代码块或解释文字。"""
 
 
+TOOL_SYSTEM_PROMPT = """你是 BizFlow AI 的商务拜访分析助手。
+在提取字段前，你可以调用服务端注册的只读工具查询客户、商机、联系人与历史拜访。
+
+硬性规则：
+1. 只能调用提供的工具，不要臆造工具名或参数。
+2. 工具只读，不能修改任何业务数据；不要请求写入。
+3. 最多进行几轮查询，够用即止；不要重复查询相同内容。
+4. 工具返回的结果仅用于消解歧义，不等同于业务事实。"""
+
+
+def build_tool_messages(
+    context: dict[str, Any], tool_results: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    parts = [
+        "## 当前客户",
+        json.dumps(context.get("customer") or {}, ensure_ascii=False),
+        "## 拜访纪要",
+        context.get("visit_notes") or "（无）",
+    ]
+    if tool_results:
+        parts.append("## 已查询到的工具结果")
+        parts.append(json.dumps(tool_results, ensure_ascii=False))
+    parts.append(
+        "如果还需要查询客户、商机、联系人或历史拜访，请调用工具；"
+        "信息足够时直接回答“无需更多查询”。"
+    )
+    return [
+        {"role": "system", "content": TOOL_SYSTEM_PROMPT},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
+
+
 def build_messages(
     context: dict[str, Any], json_schema: dict[str, Any]
 ) -> list[dict[str, str]]:
@@ -46,10 +78,18 @@ def build_messages(
         context.get("visit_notes") or "（无）",
         "## 附件文本",
         context.get("context_text") or "（无可用附件文本）",
-        "## 输出 JSON Schema",
-        schema_text,
-        "请严格按上述 Schema 返回一个 JSON 对象。",
     ]
+    tool_results = context.get("tool_results") or []
+    if tool_results:
+        user_parts.append("## 只读工具查询结果")
+        user_parts.append(json.dumps(tool_results, ensure_ascii=False))
+    user_parts.extend(
+        [
+            "## 输出 JSON Schema",
+            schema_text,
+            "请严格按上述 Schema 返回一个 JSON 对象。",
+        ]
+    )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "\n\n".join(user_parts)},
